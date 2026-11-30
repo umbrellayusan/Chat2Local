@@ -1,8 +1,8 @@
-# Chat2Local
+# Chat2Local (crypto-winter.xyz)
 
 > **Turn your Web AI chats (Gemini, ChatGPT, Claude, DeepSeek) into a safe local coding agent — zero API bills, 100% auditable local sandbox.**
 
-[中文文档 (README_ZH.md)](./README_ZH.md) · [Protocol Spec](./PROTOCOL.md) · [Pro Portal & Base USDC Checkout](https://crypto-winter.xyz/portal/)
+[中文文档](./README_ZH.md) · [Full Guide (EN)](./docs/TUTORIAL_EN.md) · [保姆级教程 (ZH)](./docs/TUTORIAL_ZH.md) · [Protocol Spec](./PROTOCOL.md) · [Pro Portal & Base USDC Checkout](https://crypto-winter.xyz/portal/)
 
 ---
 

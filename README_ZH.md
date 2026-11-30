@@ -1,8 +1,8 @@
-# Chat2Local
+# Chat2Local (crypto-winter.xyz)
 
 > **把你现有的网页版 AI（Gemini / ChatGPT / Claude / DeepSeek）直接变成安全可控的本地编程 Agent —— 零 API 账单，本地沙箱 100% 开源可审计。**
 
-[English README](./README.md) · [通信协议规范](./PROTOCOL.md) · [获取 Pro 授权 (Base USDC)](https://crypto-winter.xyz/portal/)
+[English README](./README.md) · [保姆级中文教程](./docs/TUTORIAL_ZH.md) · [English Tutorial](./docs/TUTORIAL_EN.md) · [通信协议规范](./PROTOCOL.md) · [获取 Pro 授权 (Base USDC)](https://crypto-winter.xyz/portal/)
 
 ---
 

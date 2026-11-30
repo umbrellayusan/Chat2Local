@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Chat2Local - Web AI Local Coding Bridge",
-  "version": "1.0.0",
-  "description": "Bridge Gemini, ChatGPT, Claude & DeepSeek Web to a strictly sandboxed local workspace.",
+  "name": "Chat2Local (crypto-winter.xyz)",
+  "version": "1.0.1",
+  "description": "Bridge Gemini, ChatGPT, Claude & DeepSeek Web to a strictly sandboxed local workspace. Powered by crypto-winter.xyz.",
   "permissions": [
     "storage"
   ],

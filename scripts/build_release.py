@@ -3,7 +3,7 @@
 from pathlib import Path
 import zipfile
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 DIST.mkdir(parents=True, exist_ok=True)
@@ -34,6 +34,8 @@ def main():
             "extension/selectors.default.json",
             "README.md",
             "README_ZH.md",
+            "docs/TUTORIAL_EN.md",
+            "docs/TUTORIAL_ZH.md",
             "PROTOCOL.md",
             "LICENSE",
         ],
