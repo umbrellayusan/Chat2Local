@@ -1,0 +1,111 @@
+{
+  "version": "2026.11.30-1",
+  "platforms": {
+    "gemini": {
+      "label": "Gemini",
+      "hosts": [
+        "gemini.google.com"
+      ],
+      "free_manual_allowed": true,
+      "code_blocks": [
+        "code",
+        "pre"
+      ],
+      "stop_selectors": [
+        "button[aria-label*=\"Stop\" i]",
+        "button[aria-label*=\"停止\"]",
+        "mat-icon[data-mat-icon-name=\"stop\"]"
+      ],
+      "editor_selectors": [
+        "rich-textarea .ql-editor[contenteditable=\"true\"]",
+        "div[contenteditable=\"true\"][role=\"textbox\"]",
+        ".ql-editor[contenteditable=\"true\"]"
+      ],
+      "send_selectors": [
+        "button[aria-label*=\"Send\" i]",
+        "button[aria-label*=\"发送\"]",
+        "button.send-button"
+      ],
+      "input_mode": "contenteditable"
+    },
+    "chatgpt": {
+      "label": "ChatGPT",
+      "hosts": [
+        "chatgpt.com",
+        "chat.openai.com"
+      ],
+      "free_manual_allowed": false,
+      "code_blocks": [
+        "pre code",
+        "code"
+      ],
+      "stop_selectors": [
+        "button[data-testid=\"stop-button\"]",
+        "button[aria-label*=\"Stop\" i]",
+        "button[aria-label*=\"停止\"]"
+      ],
+      "editor_selectors": [
+        "#prompt-textarea",
+        "div.ProseMirror[contenteditable=\"true\"]",
+        "textarea[data-id=\"root\"]"
+      ],
+      "send_selectors": [
+        "button[data-testid=\"send-button\"]",
+        "button[aria-label*=\"Send prompt\" i]",
+        "button[aria-label*=\"发送\"]"
+      ],
+      "input_mode": "auto"
+    },
+    "claude": {
+      "label": "Claude",
+      "hosts": [
+        "claude.ai"
+      ],
+      "free_manual_allowed": false,
+      "code_blocks": [
+        "pre code",
+        "code"
+      ],
+      "stop_selectors": [
+        "button[aria-label*=\"Stop\" i]",
+        "button[aria-label*=\"停止\"]"
+      ],
+      "editor_selectors": [
+        "div.ProseMirror[contenteditable=\"true\"]",
+        "fieldset div[contenteditable=\"true\"]",
+        "div[contenteditable=\"true\"][role=\"textbox\"]"
+      ],
+      "send_selectors": [
+        "button[aria-label*=\"Send\" i]",
+        "button[aria-label*=\"发送\"]"
+      ],
+      "input_mode": "contenteditable"
+    },
+    "deepseek": {
+      "label": "DeepSeek",
+      "hosts": [
+        "chat.deepseek.com"
+      ],
+      "free_manual_allowed": false,
+      "code_blocks": [
+        "pre code",
+        "code"
+      ],
+      "stop_selectors": [
+        "div[role=\"button\"][aria-label*=\"Stop\" i]",
+        "button[aria-label*=\"Stop\" i]",
+        "button[aria-label*=\"停止\"]"
+      ],
+      "editor_selectors": [
+        "textarea#chat-input",
+        "textarea"
+      ],
+      "send_selectors": [
+        "div[role=\"button\"][aria-disabled=\"false\"] svg",
+        "button[aria-label*=\"Send\" i]",
+        "button[aria-label*=\"发送\"]"
+      ],
+      "input_mode": "textarea"
+    }
+  }
+}

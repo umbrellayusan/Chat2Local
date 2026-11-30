@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+.bridge_token
+.bridge_state.json
+.bridge_backup/
+*.bak
+*.db
+*.db-wal
+*.db-shm
+dist/
+release/
+.DS_Store
+Thumbs.db
