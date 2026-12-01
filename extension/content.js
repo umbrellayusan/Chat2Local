@@ -5,24 +5,27 @@
   const MAX_STORED_HASHES = 300;
   const EDGE_GAP = 8;
   const SITE_URL = 'https://crypto-winter.xyz/';
-  const PORTAL_URL = 'https://crypto-winter.xyz/portal/';
+  const PORTAL_URL = 'https://crypto-winter.xyz/portal/?lang=zh#chat2local-pro';
 
   const PROTOCOL_PROMPT = `You are connected to my local workspace via Chat2Local (crypto-winter.xyz).
-Whenever you need to inspect files, edit code, or run terminal commands, output a fenced code block starting with ###CHAT2LOCAL_V1### followed by strict JSON:
+Whenever you need to inspect files, search code, edit files, or run terminal commands, output ONE fenced code block starting with ###CHAT2LOCAL_V1### followed by strict valid JSON:
 {
   "ops": [
     { "action": "list_dir", "path": ".", "max_depth": 3 },
+    { "action": "grep_search", "path": ".", "query": "keyword" },
     { "action": "read_file", "path": "README.md", "start_line": 1, "end_line": 120 },
-    { "action": "replace_text", "path": "app.py", "old_text": "...", "new_text": "..." },
+    { "action": "replace_text", "path": "app.py", "old_text": "exact old", "new_text": "exact new" },
     { "action": "write_file", "path": "new_file.py", "content": "..." },
-    { "action": "run_cmd", "command": "pytest" }
+    { "action": "run_cmd", "command": "pytest", "timeout": 120 }
   ]
 }
-Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next step.`;
+Rules: Use "detach": true in run_cmd when launching long-running servers. Wait for my ###BRIDGE_RESULT### reply before deciding the next step.`;
 
   let token = '';
   let autoMode = false;
   let isRunning = false;
+  let activeJobId = null;
+  let pollTimer = null;
   let autoSteps = 0;
   let initializedHistory = false;
   let pendingHash = null;
@@ -32,6 +35,8 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
   let activePlatformKey = null;
   let activePlatformCfg = null;
   let serverStatus = null;
+  let lastReplyText = '';
+  let lastParseError = null;
   let manualForceConfirm = { hash: null, expiresAt: 0 };
 
   const executedHashes = new Set();
@@ -59,6 +64,22 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
     }
   }
 
+  function sendBg(payload) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(payload, (res) => {
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, status: 0, error: chrome.runtime.lastError.message || '扩展通信中断' });
+            return;
+          }
+          resolve(res || { ok: false, status: 0, error: '本地服务无响应' });
+        });
+      } catch (err) {
+        resolve({ ok: false, status: 0, error: String(err) });
+      }
+    });
+  }
+
   function detectPlatform(config) {
     const host = window.location.hostname.toLowerCase();
     const platforms = (config && config.platforms) || {};
@@ -82,7 +103,7 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
   shadow.innerHTML = `
     <style>
       .card {
-        width: 294px; background: #14171c; color: #e6edf3;
+        width: 304px; background: #14171c; color: #e6edf3;
         border: 1px solid #30363d; border-radius: 12px;
         box-shadow: 0 10px 28px rgba(0,0,0,0.48); padding: 12px; font-size: 12px;
         box-sizing: border-box;
@@ -103,14 +124,16 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
       button:hover { background: #30363d; }
       button.primary { background: #238636; border-color: #2ea043; }
       button.accent { background: #1f6feb; border-color: #388bfd; }
+      button.danger { background: #b62324; border-color: #f85149; color: #fff; }
       .subbox { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
-      .log { background: #0d1117; border: 1px solid #21262d; border-radius: 6px; padding: 6px 8px; color: #8b949e; min-height: 30px; line-height: 1.4; word-break: break-all; }
+      .log { background: #0d1117; border: 1px solid #21262d; border-radius: 6px; padding: 6px 8px; color: #8b949e; min-height: 32px; line-height: 1.4; word-break: break-word; }
+      .log.err { color: #ff7b72; border-color: #6e2b2b; }
       .meta { font-size: 11px; color: #8b949e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .footer { margin-top: 6px; padding-top: 6px; border-top: 1px solid #21262d; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #8b949e; }
       .link { color: #58a6ff; text-decoration: none; font-size: 11px; }
       .link:hover { text-decoration: underline; }
       .collapsed .body { display: none; }
-      .hidden { display: none; }
+      .hidden { display: none !important; }
     </style>
     <div class="card" id="card">
       <div class="row header" id="dragHeader" title="按住拖动位置，双击恢复右下角">
@@ -149,16 +172,19 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
         <div class="row">
           <button id="autoBtn" style="flex:1;">自动模式：关</button>
           <button id="runNowBtn">手动执行</button>
+          <button id="abortBtn" class="danger hidden">中止</button>
         </div>
         <div class="row">
           <button id="copyPromptBtn" style="flex:1;">复制引导词</button>
+          <button id="copyReplyBtn" class="hidden">复制结果</button>
+          <button id="fixJsonBtn" class="accent hidden">让AI修JSON</button>
           <span id="stepInfo" style="color:#8b949e;font-size:11px;">0 / ${MAX_AUTO_STEPS}</span>
           <button id="resetSteps">清零</button>
         </div>
         <div class="meta" id="wsLabel" style="margin-bottom:6px;">工作区: -</div>
         <div class="log" id="logBox">等待连接本地 127.0.0.1:18923 ...</div>
         <div class="footer">
-          <span>Powered by</span>
+          <span>Powered by · v1.0.2</span>
           <a class="link" style="font-size:10px;" href="${SITE_URL}" target="_blank" rel="noopener">crypto-winter.xyz ↗</a>
         </div>
       </div>
@@ -176,11 +202,23 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
   const workspaceInput = $('workspaceInput');
   const settingsBox = $('settingsBox');
   const autoBtn = $('autoBtn');
+  const runNowBtn = $('runNowBtn');
+  const abortBtn = $('abortBtn');
+  const copyReplyBtn = $('copyReplyBtn');
+  const fixJsonBtn = $('fixJsonBtn');
   const stepInfo = $('stepInfo');
   const wsLabel = $('wsLabel');
   const logBox = $('logBox');
 
-  function setLog(text) { logBox.textContent = text; }
+  function setLog(text, isErr = false) {
+    logBox.textContent = text;
+    logBox.classList.toggle('err', Boolean(isErr));
+  }
+  function setRunningUI(running) {
+    isRunning = running;
+    abortBtn.classList.toggle('hidden', !running);
+    runNowBtn.textContent = running ? '执行中…' : '手动执行';
+  }
   function updateAutoUI() {
     autoBtn.textContent = autoMode ? '自动模式：开' : '自动模式：关';
     autoBtn.className = autoMode ? 'primary' : '';
@@ -251,56 +289,26 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
   });
   window.addEventListener('resize', keepInsideViewport);
 
-  function syncSelectorsFromLocal() {
-    chrome.runtime.sendMessage({ type: 'GET_SELECTORS', token }, (res) => {
-      if (res && res.ok && res.data && res.data.selectors && res.data.selectors.platforms) {
-        selectorConfig = res.data.selectors;
-        const det = detectPlatform(selectorConfig);
-        activePlatformKey = det.key; activePlatformCfg = det.cfg;
-        if (activePlatformCfg) platformBadge.textContent = activePlatformCfg.label;
-      }
-    });
+  async function syncSelectorsFromLocal() {
+    const res = await sendBg({ type: 'GET_SELECTORS', token });
+    if (res && res.ok && res.data && res.data.selectors && res.data.selectors.platforms) {
+      selectorConfig = res.data.selectors;
+      const det = detectPlatform(selectorConfig);
+      activePlatformKey = det.key; activePlatformCfg = det.cfg;
+      if (activePlatformCfg) platformBadge.textContent = activePlatformCfg.label;
+    }
   }
-  function pingServer() {
-    chrome.runtime.sendMessage({ type: 'PING', token }, (res) => {
-      if (chrome.runtime.lastError || !res || !res.ok) {
-        dot.classList.remove('ok'); planBadge.textContent = '未连接'; planBadge.className = 'badge';
-        setLog(res && res.status === 401 ? 'Token 校验失败' : '未检测到本地 127.0.0.1:18923 服务');
-        return;
-      }
-      dot.classList.add('ok'); renderServerStatus(res.data);
-      setLog(`已连接 (${res.data && res.data.yolo ? 'YOLO' : '安全确认'})，等待新指令`);
-      syncSelectorsFromLocal();
-    });
+  async function pingServer() {
+    const res = await sendBg({ type: 'PING', token });
+    if (!res || !res.ok) {
+      dot.classList.remove('ok'); planBadge.textContent = '未连接'; planBadge.className = 'badge';
+      setLog(res && res.status === 401 ? 'Token 校验失败，请重新粘贴终端里的 Token' : '未检测到本地 127.0.0.1:18923 服务', true);
+      return;
+    }
+    dot.classList.add('ok'); renderServerStatus(res.data);
+    setLog(`已连接 (${res.data && res.data.yolo ? 'YOLO' : '安全确认'})，等待新指令`);
+    syncSelectorsFromLocal();
   }
-
-  $('toggleFold').onclick = () => { const folded = card.classList.toggle('collapsed'); $('toggleFold').textContent = folded ? '展开' : '收起'; requestAnimationFrame(keepInsideViewport); };
-  $('toggleSettings').onclick = () => { settingsBox.classList.toggle('hidden'); requestAnimationFrame(keepInsideViewport); };
-  $('saveToken').onclick = () => { token = tokenInput.value.trim(); chrome.storage.local.set({ c2lToken: token }, () => pingServer()); };
-  $('activateBtn').onclick = () => {
-    const key = licenseInput.value.trim(); if (!key) { setLog('请先输入 License Key'); return; }
-    setLog('正在校验 License...');
-    chrome.runtime.sendMessage({ type: 'ACTIVATE_LICENSE', token, licenseKey: key }, (res) => {
-      if (!res || !res.ok) { setLog(`激活失败: ${(res && res.data && res.data.error) || '请检查网络或密钥'}`); return; }
-      renderServerStatus(res.data); setLog('Pro 授权激活成功！'); syncSelectorsFromLocal();
-    });
-  };
-  $('switchWsBtn').onclick = () => {
-    const nextRoot = workspaceInput.value.trim(); if (!nextRoot) return;
-    chrome.runtime.sendMessage({ type: 'SET_WORKSPACE', token, root: nextRoot }, (res) => {
-      if (!res || !res.ok) { setLog(`切换失败: ${(res && res.data && res.data.error) || '权限不足或路径无效'}`); return; }
-      renderServerStatus(res.data); setLog('已切换本地工作区');
-    });
-  };
-  autoBtn.onclick = () => {
-    autoMode = !autoMode; chrome.storage.local.set({ c2lAuto: autoMode }); updateAutoUI();
-    if (autoMode) { for (const b of findCommandBlocks()) markHashExecuted(b.hash, true); }
-    setLog(autoMode ? '已开启全自动闭环（仅监听后续新指令）' : '已暂停自动闭环');
-  };
-  $('resetSteps').onclick = () => { autoSteps = 0; updateAutoUI(); setLog('连续计数已清零'); };
-  $('copyPromptBtn').onclick = async () => {
-    try { await navigator.clipboard.writeText(PROTOCOL_PROMPT); setLog('协议引导词已复制，粘贴发给 AI 即可开始'); } catch { setLog('复制失败，请查看 PROTOCOL.md'); }
-  };
 
   function queryFirstVisible(selectors) {
     for (const sel of (selectors || [])) {
@@ -308,81 +316,267 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
     }
     return null;
   }
-  function findCommandBlocks() {
-    const sels = (activePlatformCfg && activePlatformCfg.code_blocks) || ['pre code', 'code'];
-    const seen = new Set(); const blocks = [];
+
+  function isInsideUserMessage(el) {
+    if (!el || !el.closest) return false;
+    return Boolean(el.closest('user-query, .user-query, [data-message-author-role="user"], [data-testid="user-message"]'));
+  }
+
+  function isTemplateExample(ops) {
+    if (!Array.isArray(ops) || !ops.length) return true;
+    const raw = JSON.stringify(ops);
+    return raw.includes('"old_text":"..."') || raw.includes('"content":"..."') || raw.includes('"old_text":"exact old"');
+  }
+
+  function parseCommandJson(rawStr) {
+    let cleaned = rawStr.trim();
+    cleaned = cleaned.replace(/^```(?:json|text)?\s*/i, '').replace(/\s*```$/, '').trim();
+    try {
+      return { ok: true, parsed: JSON.parse(cleaned), canonical: cleaned };
+    } catch (firstErr) {
+      // Safe fallback: strip trailing commas before } or ]
+      const relaxed = cleaned.replace(/,\s*([}\]])/g, '$1');
+      try {
+        return { ok: true, parsed: JSON.parse(relaxed), canonical: relaxed };
+      } catch {
+        return { ok: false, error: firstErr.message || 'JSON 解析失败', raw: cleaned };
+      }
+    }
+  }
+
+  function scanCommandBlocks() {
+    const sels = (activePlatformCfg && activePlatformCfg.code_blocks) || ['pre code', 'code', 'pre'];
+    const seen = new Set();
+    const blocks = [];
+    let latestInvalid = null;
     for (const sel of sels) {
-      let nodes = []; try { nodes = document.querySelectorAll(sel); } catch {}
+      let nodes = [];
+      try { nodes = document.querySelectorAll(sel); } catch {}
       for (const el of nodes) {
-        if (seen.has(el)) continue; if (el.tagName === 'PRE' && el.querySelector('code')) continue;
+        if (seen.has(el)) continue;
+        if (el.tagName === 'PRE' && el.querySelector('code')) continue;
+        if (isInsideUserMessage(el)) continue;
         seen.add(el);
         const text = (el.innerText || el.textContent || '').trim();
         const prefix = CMD_PREFIXES.find((p) => text.startsWith(p));
         if (!prefix) continue;
         const jsonStr = text.slice(prefix.length).trim();
-        try { const parsed = JSON.parse(jsonStr); if (parsed && Array.isArray(parsed.ops)) blocks.push({ hash: hashText(jsonStr), ops: parsed.ops }); } catch {}
+        if (!jsonStr) continue;
+        const parsedRes = parseCommandJson(jsonStr);
+        if (parsedRes.ok && parsedRes.parsed && Array.isArray(parsedRes.parsed.ops)) {
+          if (isTemplateExample(parsedRes.parsed.ops)) continue;
+          blocks.push({ hash: hashText(parsedRes.canonical), ops: parsedRes.parsed.ops });
+          latestInvalid = null;
+        } else if (!parsedRes.ok) {
+          latestInvalid = { hash: hashText(jsonStr), error: parsedRes.error };
+        }
       }
     }
-    return blocks;
+    return { blocks, latestInvalid };
   }
+
   function isPlatformGenerating() { return Boolean(queryFirstVisible(activePlatformCfg && activePlatformCfg.stop_selectors)); }
+
   function fillTextarea(el, value) {
     el.focus();
     const proto = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
     if (proto && proto.set) proto.set.call(el, value); else el.value = value;
-    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
   }
+
   function fillContentEditable(el, value) {
-    el.focus(); document.execCommand('selectAll', false, null);
-    if (!document.execCommand('insertText', false, value)) {
-      el.textContent = value;
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
-    }
+    el.focus();
+    try {
+      document.execCommand('selectAll', false, null);
+      if (value.length <= 16000 && document.execCommand('insertText', false, value)) return;
+    } catch {}
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', value);
+      const evt = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      el.textContent = '';
+      el.dispatchEvent(evt);
+      if ((el.innerText || el.textContent || '').trim().length > 10) return;
+    } catch {}
+    el.textContent = value;
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
   }
+
   async function sendReplyToChat(replyText) {
+    lastReplyText = replyText;
+    copyReplyBtn.classList.remove('hidden');
     const editor = queryFirstVisible(activePlatformCfg && activePlatformCfg.editor_selectors);
-    if (!editor) { setLog('执行完成，但未匹配到输入框（可在 Console 复制结果）'); console.log(replyText); return; }
-    if (editor.tagName === 'TEXTAREA') fillTextarea(editor, replyText); else fillContentEditable(editor, replyText);
-    await new Promise((r) => setTimeout(r, 450));
-    const sendNode = queryFirstVisible(activePlatformCfg && activePlatformCfg.send_selectors);
-    const sendBtn = sendNode && sendNode.closest ? (sendNode.closest('button, [role="button"]') || sendNode) : sendNode;
-    if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') sendBtn.click();
-    else editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    if (!editor) {
+      setLog('执行完毕，但未找到输入框，请点「复制结果」手动粘贴发送', true);
+      return false;
+    }
+    if (editor.tagName === 'TEXTAREA') fillTextarea(editor, replyText);
+    else fillContentEditable(editor, replyText);
+
+    for (let attempt = 0; attempt < 16; attempt++) {
+      await new Promise((r) => setTimeout(r, 160));
+      const sendNode = queryFirstVisible(activePlatformCfg && activePlatformCfg.send_selectors);
+      const sendBtn = sendNode && sendNode.closest ? (sendNode.closest('button, [role="button"]') || sendNode) : sendNode;
+      if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute('aria-disabled') !== 'true') {
+        sendBtn.click();
+        return true;
+      }
+    }
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    setLog('已填入输入框，如未自动发出请手动按回车或点「复制结果」');
+    return true;
+  }
+
+  async function finishExecution(results, licData, aborted) {
+    if (licData) renderServerStatus({ ...(serverStatus || {}), license: licData });
+    const fence = String.fromCharCode(96).repeat(3);
+    const nl = String.fromCharCode(10);
+    const formatted = RES_PREFIX + nl + fence + 'json' + nl + JSON.stringify(results || [], null, 2) + nl + fence;
+    if (aborted) {
+      lastReplyText = formatted;
+      copyReplyBtn.classList.remove('hidden');
+      setLog('任务已中止（可点「复制结果」查看已执行部分）', true);
+      return;
+    }
+    setLog('执行完毕，正在回传结果...');
+    const sent = await sendReplyToChat(formatted);
+    if (sent) setLog('已回传，等待下一轮指令');
   }
 
   async function runBlock(block, isManual = false) {
-    if (isRunning) return;
-    isRunning = true;
+    if (isRunning) {
+      setLog('当前已有指令正在运行，请等待或点击红色「中止」按钮', true);
+      return;
+    }
+    setRunningUI(true);
+    activeJobId = null;
+    fixJsonBtn.classList.add('hidden');
     markHashExecuted(block.hash, true);
     if (!isManual) { autoSteps += 1; updateAutoUI(); }
-    setLog(`本地执行 ${block.ops.length} 条指令...`);
-    chrome.runtime.sendMessage({ type: 'EXECUTE_OPS', token, ops: block.ops, platform: activePlatformKey || 'gemini', trigger: isManual ? 'manual' : 'auto' }, async (res) => {
-      try {
-        if (chrome.runtime.lastError || !res || !res.ok) {
-          if (res && res.status === 402) {
-            autoMode = false; chrome.storage.local.set({ c2lAuto: false }); updateAutoUI();
-            if (res.data && res.data.license) renderServerStatus({ ...(serverStatus || {}), license: res.data.license });
-            setLog(res.data.error || '试用已结束，请前往 crypto-winter.xyz/portal/ 升级 Pro');
-            return;
-          }
-          setLog(`失败: ${(res && res.data && res.data.error) || (res && res.error) || '本地服务调用失败'}`);
+    setLog(`提交 ${block.ops.length} 条指令到本地沙箱...`);
+    try {
+      const startRes = await sendBg({
+        type: 'EXECUTE_ASYNC',
+        token,
+        ops: block.ops,
+        platform: activePlatformKey || 'gemini',
+        trigger: isManual ? 'manual' : 'auto',
+      });
+      if (startRes && startRes.status === 404) {
+        // Backwards compatibility with older v1.0.1 local bridge_server.py
+        const legacy = await sendBg({
+          type: 'EXECUTE_OPS',
+          token,
+          ops: block.ops,
+          platform: activePlatformKey || 'gemini',
+          trigger: isManual ? 'manual' : 'auto',
+        });
+        if (!legacy || !legacy.ok) {
+          setLog(`失败: ${(legacy && legacy.data && legacy.data.error) || (legacy && legacy.error) || '本地服务调用失败'}`, true);
           return;
         }
-        if (res.data && res.data.license) renderServerStatus({ ...(serverStatus || {}), license: res.data.license });
-        const results = (res.data && res.data.results) || [];
-        const fence = String.fromCharCode(96).repeat(3);
-        const nl = String.fromCharCode(10);
-        const formatted = RES_PREFIX + nl + fence + 'json' + nl + JSON.stringify(results, null, 2) + nl + fence;
-        setLog('执行完毕，自动回传中...');
-        await sendReplyToChat(formatted);
-        setLog('已回传，等待下一轮指令');
-      } finally { setTimeout(() => { isRunning = false; }, 1600); }
-    });
+        await finishExecution(legacy.data && legacy.data.results, legacy.data && legacy.data.license, false);
+        return;
+      }
+      if (!startRes || !startRes.ok) {
+        if (startRes && startRes.status === 402) {
+          autoMode = false; chrome.storage.local.set({ c2lAuto: false }); updateAutoUI();
+          if (startRes.data && startRes.data.license) renderServerStatus({ ...(serverStatus || {}), license: startRes.data.license });
+          setLog((startRes.data && startRes.data.error) || '试用已结束，请前往 crypto-winter.xyz/portal/ 升级 Pro', true);
+          return;
+        }
+        if (startRes && startRes.status === 409 && startRes.data && startRes.data.active_job_id) {
+          activeJobId = startRes.data.active_job_id;
+          setLog(`上一任务仍在运行 (${startRes.data.elapsed_sec || 0}s)，可点「中止」清理`, true);
+          return;
+        }
+        setLog(`启动失败: ${(startRes && startRes.data && startRes.data.error) || (startRes && startRes.error) || '请确认本地 bridge_server.py 已启动'}`, true);
+        return;
+      }
+
+      activeJobId = startRes.data && startRes.data.job_id;
+      let pollFailCount = 0;
+      while (activeJobId) {
+        await new Promise((r) => { pollTimer = setTimeout(r, 700); });
+        pollTimer = null;
+        const poll = await sendBg({ type: 'POLL_JOB', token, jobId: activeJobId });
+        if (!poll || !poll.ok) {
+          pollFailCount += 1;
+          if (pollFailCount >= 5) {
+            setLog(`轮询失败: ${(poll && poll.error) || '本地服务连接中断'}`, true);
+            return;
+          }
+          continue;
+        }
+        pollFailCount = 0;
+        const d = poll.data || {};
+        if (!d.done) {
+          setLog(`执行中 (${d.current_op || 1}/${d.total_ops || block.ops.length} ${d.current_action || ''}) · ${d.elapsed_sec || 0}s`);
+          continue;
+        }
+        await finishExecution(d.results, d.license, Boolean(d.aborted));
+        return;
+      }
+    } finally {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      activeJobId = null;
+      setTimeout(() => setRunningUI(false), 1200);
+    }
   }
 
-  $('runNowBtn').onclick = () => {
-    const blocks = findCommandBlocks();
-    if (!blocks.length) { setLog('当前页面未找到指令块'); return; }
+  $('toggleFold').onclick = () => { const folded = card.classList.toggle('collapsed'); $('toggleFold').textContent = folded ? '展开' : '收起'; requestAnimationFrame(keepInsideViewport); };
+  $('toggleSettings').onclick = () => { settingsBox.classList.toggle('hidden'); requestAnimationFrame(keepInsideViewport); };
+  $('saveToken').onclick = () => { token = tokenInput.value.trim(); chrome.storage.local.set({ c2lToken: token }, () => pingServer()); };
+  $('activateBtn').onclick = async () => {
+    const key = licenseInput.value.trim(); if (!key) { setLog('请先输入 License Key', true); return; }
+    setLog('正在校验 License...');
+    const res = await sendBg({ type: 'ACTIVATE_LICENSE', token, licenseKey: key });
+    if (!res || !res.ok) { setLog(`激活失败: ${(res && res.data && res.data.error) || (res && res.error) || '请检查网络或密钥'}`, true); return; }
+    renderServerStatus(res.data); setLog('Pro 授权激活成功！'); syncSelectorsFromLocal();
+  };
+  $('switchWsBtn').onclick = async () => {
+    const nextRoot = workspaceInput.value.trim(); if (!nextRoot) return;
+    const res = await sendBg({ type: 'SET_WORKSPACE', token, root: nextRoot });
+    if (!res || !res.ok) { setLog(`切换失败: ${(res && res.data && res.data.error) || (res && res.error) || '权限不足或路径无效'}`, true); return; }
+    renderServerStatus(res.data); setLog('已切换本地工作区');
+  };
+  autoBtn.onclick = () => {
+    autoMode = !autoMode; chrome.storage.local.set({ c2lAuto: autoMode }); updateAutoUI();
+    if (autoMode) { for (const b of scanCommandBlocks().blocks) markHashExecuted(b.hash, true); }
+    setLog(autoMode ? '已开启全自动闭环（仅监听后续新指令）' : '已暂停自动闭环');
+  };
+  $('resetSteps').onclick = () => { autoSteps = 0; updateAutoUI(); setLog('连续计数已清零'); };
+  $('copyPromptBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(PROTOCOL_PROMPT); setLog('协议引导词已复制，粘贴发给 AI 即可开始'); } catch { setLog('复制失败，请查看 PROTOCOL.md', true); }
+  };
+  copyReplyBtn.onclick = async () => {
+    if (!lastReplyText) return;
+    try { await navigator.clipboard.writeText(lastReplyText); setLog('结果已复制到剪贴板，请直接 Ctrl+V 粘贴发送'); } catch { setLog('剪贴板受限，已输出到控制台', true); console.log(lastReplyText); }
+  };
+  fixJsonBtn.onclick = async () => {
+    if (!lastParseError) return;
+    fixJsonBtn.classList.add('hidden');
+    await sendReplyToChat(`你刚才输出的 ###CHAT2LOCAL_V1### 指令块 JSON 格式解析失败（${lastParseError.error}）。请只重新输出一次严格合法的 JSON 指令块（注意转义双引号与换行、不要夹杂多余字符）。`);
+  };
+  abortBtn.onclick = async () => {
+    setLog('正在中止当前命令并清理子进程树...', true);
+    const res = await sendBg({ type: 'ABORT_JOB', token, jobId: activeJobId });
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    activeJobId = null;
+    setRunningUI(false);
+    setLog(res && res.ok ? '已中止当前命令，面板已解锁' : `中止请求失败: ${(res && res.error) || '请检查本地终端'}`, !(res && res.ok));
+  };
+  runNowBtn.onclick = () => {
+    if (isRunning) { setLog('当前指令正在运行中，可点红色「中止」取消', true); return; }
+    const { blocks, latestInvalid } = scanCommandBlocks();
+    if (latestInvalid) {
+      lastParseError = latestInvalid;
+      fixJsonBtn.classList.remove('hidden');
+      setLog(`检测到最新指令块但 JSON 解析失败: ${latestInvalid.error}`, true);
+      return;
+    }
+    if (!blocks.length) { setLog('当前页面未找到可执行指令块（或仍处于生成中）'); return; }
     const latest = blocks[blocks.length - 1];
     const now = Date.now();
     if (executedHashes.has(latest.hash)) {
@@ -410,14 +604,22 @@ Wait for my ###BRIDGE_RESULT### reply after each batch before deciding the next 
         requestAnimationFrame(() => applyPosition(saved.c2lPos.left, saved.c2lPos.top));
       }
       pingServer();
-      setTimeout(() => { for (const b of findCommandBlocks()) markHashExecuted(b.hash, true); initializedHistory = true; }, 2200);
+      setTimeout(() => { for (const b of scanCommandBlocks().blocks) markHashExecuted(b.hash, true); initializedHistory = true; }, 2200);
     });
     setInterval(() => {
       if (!initializedHistory || !autoMode || isRunning) return;
       if (autoSteps >= MAX_AUTO_STEPS) { autoMode = false; chrome.storage.local.set({ c2lAuto: false }); updateAutoUI(); setLog(`连续 ${MAX_AUTO_STEPS} 轮已达上限，自动暂停`); return; }
       if (isPlatformGenerating()) { stableTicks = 0; return; }
-      const blocks = findCommandBlocks(); if (!blocks.length) return;
-      const latest = blocks[blocks.length - 1]; if (executedHashes.has(latest.hash)) return;
+      const { blocks, latestInvalid } = scanCommandBlocks();
+      if (latestInvalid && !executedHashes.has(latestInvalid.hash)) {
+        lastParseError = latestInvalid;
+        fixJsonBtn.classList.remove('hidden');
+        setLog(`最新指令 JSON 有误 (${latestInvalid.error})，请点「让AI修JSON」`, true);
+        return;
+      }
+      if (!blocks.length) return;
+      const latest = blocks[blocks.length - 1];
+      if (executedHashes.has(latest.hash)) return;
       if (pendingHash === latest.hash) stableTicks += 1; else { pendingHash = latest.hash; stableTicks = 1; }
       if (stableTicks >= 2) { pendingHash = null; stableTicks = 0; runBlock(latest, false); }
     }, 800);

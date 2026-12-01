@@ -133,6 +133,87 @@ class Chat2LocalTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(sel["selectors"]["version"], "2026.12.01-hotfix")
 
+    def test_async_job_grep_and_abort(self):
+        import time as _time
+
+        code, start = self._req(
+            "/execute_async",
+            "POST",
+            {"platform": "gemini", "trigger": "manual", "ops": [{"action": "grep_search", "path": ".", "query": "line2"}]},
+        )
+        self.assertEqual(code, 202)
+        job_id = start["job_id"]
+        done_body = None
+        for _ in range(30):
+            c2, b2 = self._req(f"/jobs/{job_id}", "GET")
+            self.assertEqual(c2, 200)
+            if b2["done"]:
+                done_body = b2
+                break
+            _time.sleep(0.1)
+        self.assertIsNotNone(done_body)
+        self.assertTrue(done_body["results"][0]["ok"])
+        self.assertIn("hello.txt:2: line2", done_body["results"][0]["matches"][0])
+
+        # Verify abort kills a sleeping command promptly
+        sleep_cmd = "Start-Sleep -Seconds 30" if sys.platform.startswith("win") else "sleep 30"
+        code, start2 = self._req(
+            "/execute_async",
+            "POST",
+            {"platform": "gemini", "trigger": "manual", "ops": [{"action": "run_cmd", "command": sleep_cmd, "timeout": 30}]},
+        )
+        self.assertEqual(code, 202)
+        job_id2 = start2["job_id"]
+        _time.sleep(0.4)
+        ca, ba = self._req(f"/jobs/{job_id2}/abort", "POST", {})
+        self.assertEqual(ca, 200)
+        self.assertTrue(ba["aborted"])
+        aborted_body = None
+        for _ in range(40):
+            c3, b3 = self._req(f"/jobs/{job_id2}", "GET")
+            if b3["done"]:
+                aborted_body = b3
+                break
+            _time.sleep(0.15)
+        self.assertIsNotNone(aborted_body)
+        self.assertTrue(aborted_body["aborted"])
+
+    def test_verify_accepts_valid_and_plan_id_schema(self):
+        # Match crypto-winter.xyz /api/bridge/verify response shape: {valid, plan_id, expires_at}
+        class ProdSchemaCloud(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                raw = json.dumps({
+                    "valid": True,
+                    "plan_id": "annual",
+                    "expires_at": 4102444800,
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, fmt, *args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), ProdSchemaCloud)
+        p = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            code, act = self._req(
+                "/license/activate",
+                "POST",
+                {"license_key": "C2L-PRO-TEST-KEY", "cloud_url": f"http://127.0.0.1:{p}"},
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(act["license"]["tier"], "pro")
+            self.assertEqual(act["license"]["plan"], "annual")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

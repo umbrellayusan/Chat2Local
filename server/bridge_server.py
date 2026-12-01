@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -6,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -24,6 +26,158 @@ TRIAL_DAYS = 3
 TRIAL_MAX_RUNS = 50
 DEFAULT_CLOUD_URL = "https://crypto-winter.xyz"
 EXEC_LOCK = threading.Lock()
+
+
+def disable_windows_quick_edit() -> bool:
+    """Prevent accidental mouse clicks inside Windows console from freezing stdout/HTTP server."""
+    if os.name != "nt":
+        return False
+    try:
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-10)  # STD_INPUT_HANDLE
+        if handle in (0, -1):
+            return False
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        enable_quick_edit = 0x0040
+        enable_insert = 0x0020
+        enable_extended = 0x0080
+        new_mode = (mode.value & ~(enable_quick_edit | enable_insert)) | enable_extended
+        return bool(kernel32.SetConsoleMode(handle, new_mode))
+    except Exception:
+        return False
+
+
+def kill_process_tree(pid: int) -> None:
+    if not pid or pid <= 0:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                timeout=10,
+                check=False,
+            )
+        else:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+    except Exception:
+        pass
+
+
+def _drain_stream(stream, chunks: list[bytes], max_bytes: int = 262144) -> None:
+    total = 0
+    try:
+        while True:
+            buf = stream.read(4096)
+            if not buf:
+                break
+            if total < max_bytes:
+                take = buf[: max_bytes - total]
+                chunks.append(take)
+                total += len(take)
+    except Exception:
+        pass
+    finally:
+        try:
+            stream.close()
+        except Exception:
+            pass
+
+
+def run_subprocess_tree(
+    shell_args: list[str],
+    cwd: Path,
+    timeout: int = 120,
+    abort_event: threading.Event | None = None,
+    detach: bool = False,
+) -> dict:
+    timeout = max(1, min(int(timeout or 120), 600))
+    kwargs: dict = {
+        "cwd": str(cwd),
+        "stdin": subprocess.DEVNULL,
+        "close_fds": True,
+    }
+    if detach:
+        kwargs["stdout"] = subprocess.DEVNULL
+        kwargs["stderr"] = subprocess.DEVNULL
+        if os.name == "nt":
+            kwargs["creationflags"] = (
+                getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            )
+        else:
+            kwargs["start_new_session"] = True
+        proc = subprocess.Popen(shell_args, **kwargs)
+        return {"ok": True, "exit_code": 0, "pid": proc.pid, "detached": True, "stdout": "", "stderr": ""}
+
+    kwargs["stdout"] = subprocess.PIPE
+    kwargs["stderr"] = subprocess.PIPE
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    else:
+        kwargs["start_new_session"] = True
+
+    proc = subprocess.Popen(shell_args, **kwargs)
+    out_chunks: list[bytes] = []
+    err_chunks: list[bytes] = []
+    t_out = threading.Thread(target=_drain_stream, args=(proc.stdout, out_chunks), daemon=True)
+    t_err = threading.Thread(target=_drain_stream, args=(proc.stderr, err_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+
+    deadline = time.monotonic() + timeout
+    timed_out = False
+    aborted = False
+    while proc.poll() is None:
+        if abort_event is not None and abort_event.is_set():
+            aborted = True
+            kill_process_tree(proc.pid)
+            break
+        if time.monotonic() >= deadline:
+            timed_out = True
+            kill_process_tree(proc.pid)
+            break
+        time.sleep(0.12)
+
+    try:
+        proc.wait(timeout=3)
+    except Exception:
+        kill_process_tree(proc.pid)
+    t_out.join(timeout=1.5)
+    t_err.join(timeout=1.5)
+
+    stdout = b"".join(out_chunks).decode("utf-8", errors="replace")
+    stderr = b"".join(err_chunks).decode("utf-8", errors="replace")
+    if aborted:
+        return {
+            "ok": False,
+            "aborted": True,
+            "exit_code": -1,
+            "error": "命令已被用户手动中止（已清理子进程树）",
+            "stdout": truncate(stdout, 4000),
+            "stderr": truncate(stderr, 2000),
+        }
+    if timed_out:
+        return {
+            "ok": False,
+            "timed_out": True,
+            "exit_code": -1,
+            "error": f"命令执行超过 {timeout}s 已自动中止并清理进程树（如启动常驻服务请传 detach: true）",
+            "stdout": truncate(stdout, 4000),
+            "stderr": truncate(stderr, 2000),
+        }
+    return {
+        "ok": proc.returncode == 0,
+        "exit_code": proc.returncode,
+        "stdout": truncate(stdout, 6000),
+        "stderr": truncate(stderr, 4000),
+    }
 
 
 def safe_path(root: Path, rel_path: str) -> Path:
@@ -74,13 +228,20 @@ class BridgeState:
         self.base_dir = base_dir
         self.lock = threading.Lock()
         self.data = self._load()
+        changed = False
+        if not self.data.get("device_id"):
+            self.data["device_id"] = f"c2l-{secrets.token_hex(8)}"
+            changed = True
         if not self.data.get("selectors"):
             self.data["selectors"] = load_default_selectors(base_dir)
+            changed = True
+        if changed:
             self._save()
 
     def _load(self) -> dict:
         now = int(time.time())
         default_data = {
+            "device_id": "",
             "trial_started_at": now,
             "trial_runs_used": 0,
             "license_key": "",
@@ -173,11 +334,12 @@ class BridgeState:
             return False, {"error": "License Key 不能为空"}
         base_url = (cloud_url_override or self.cloud_url).rstrip("/")
         endpoint = f"{base_url}/api/bridge/verify"
-        payload = json.dumps({"license_key": key}).encode("utf-8")
+        device_id = self.data.get("device_id") or ""
+        payload = json.dumps({"license_key": key, "device_id": device_id}).encode("utf-8")
         req = urllib.request.Request(
             endpoint,
             data=payload,
-            headers={"Content-Type": "application/json", "User-Agent": "Chat2Local/1.0"},
+            headers={"Content-Type": "application/json", "User-Agent": "Chat2Local/1.0.2"},
             method="POST",
         )
         try:
@@ -186,19 +348,20 @@ class BridgeState:
         except urllib.error.HTTPError as e:
             try:
                 err_body = json.loads(e.read().decode("utf-8"))
-                msg = err_body.get("error") or f"HTTP {e.code}"
+                msg = err_body.get("error") or err_body.get("reason") or f"HTTP {e.code}"
             except Exception:
                 msg = f"HTTP {e.code}"
             return False, {"error": msg}
         except Exception as e:
             return False, {"error": f"无法连接授权服务 ({base_url}): {e}"}
 
-        if not body.get("ok"):
-            return False, {"error": body.get("error") or "License 无效"}
+        is_valid = bool(body.get("ok") or body.get("valid"))
+        if not is_valid:
+            return False, {"error": body.get("error") or body.get("reason") or "License 无效"}
 
         with self.lock:
             self.data["license_key"] = key
-            self.data["license_plan"] = body.get("plan") or "pro"
+            self.data["license_plan"] = body.get("plan") or body.get("plan_id") or "pro"
             self.data["license_expires_at"] = int(body.get("expires_at") or 0)
             self.data["license_last_verified_at"] = int(time.time())
             if isinstance(body.get("selectors"), dict) and body["selectors"].get("platforms"):
@@ -211,9 +374,12 @@ class BridgeState:
             return self.data.get("selectors") or load_default_selectors(self.base_dir)
 
 
-def execute_op(root: Path, op: dict, yolo: bool) -> dict:
+def execute_op(root: Path, op: dict, yolo: bool, abort_event: threading.Event | None = None) -> dict:
     action = op.get("action", "")
     try:
+        if abort_event is not None and abort_event.is_set():
+            return {"action": action, "ok": False, "aborted": True, "error": "任务已中止"}
+
         if action == "list_dir":
             sub = safe_path(root, op.get("path", "."))
             max_depth = int(op.get("max_depth", 3))
@@ -229,6 +395,38 @@ def execute_op(root: Path, op: dict, yolo: bool) -> dict:
                     rel = (cur_path / f).relative_to(root).as_posix()
                     items.append(rel)
             return {"action": action, "ok": True, "count": len(items), "files": items[:400]}
+
+        if action == "grep_search":
+            sub = safe_path(root, op.get("path", "."))
+            query = str(op.get("query", "")).strip()
+            if not query:
+                return {"action": action, "ok": False, "error": "query 不能为空"}
+            case_sensitive = bool(op.get("case_sensitive", False))
+            needle = query if case_sensitive else query.lower()
+            max_results = max(1, min(int(op.get("max_results", 80)), 200))
+            matches = []
+            for current, dirs, files in os.walk(sub):
+                if abort_event is not None and abort_event.is_set():
+                    break
+                dirs[:] = [d for d in sorted(dirs) if d not in IGNORE_DIRS]
+                for f in sorted(files):
+                    if any(pat in f.lower() for pat in BLOCKED_PATTERNS):
+                        continue
+                    fp = Path(current) / f
+                    try:
+                        if fp.stat().st_size > 1_048_576:
+                            continue
+                        text = fp.read_text(encoding="utf-8", errors="ignore")
+                    except Exception:
+                        continue
+                    rel = fp.relative_to(root).as_posix()
+                    for idx, line in enumerate(text.splitlines(), 1):
+                        hay = line if case_sensitive else line.lower()
+                        if needle in hay:
+                            matches.append(f"{rel}:{idx}: {line.strip()[:220]}")
+                            if len(matches) >= max_results:
+                                return {"action": action, "ok": True, "count": len(matches), "truncated": True, "matches": matches}
+            return {"action": action, "ok": True, "count": len(matches), "truncated": False, "matches": matches}
 
         if action == "read_file":
             target = safe_path(root, op["path"])
@@ -281,38 +479,24 @@ def execute_op(root: Path, op: dict, yolo: bool) -> dict:
 
         if action == "git_snapshot":
             msg = op.get("message") or "chat2local checkpoint"
-            status = subprocess.run(
-                ["git", "status", "--short"],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-            )
-            if status.returncode != 0:
-                return {"action": action, "ok": False, "error": status.stderr.strip() or "非 Git 仓库"}
-            if not status.stdout.strip():
+            status = run_subprocess_tree(["git", "status", "--short"], root, timeout=30, abort_event=abort_event)
+            if not status["ok"]:
+                return {"action": action, "ok": False, "error": status.get("stderr") or status.get("error") or "非 Git 仓库"}
+            if not status["stdout"].strip():
                 return {"action": action, "ok": True, "note": "工作区无未提交更改"}
             if not yolo:
                 ans = input(f"[确认创建 Git 快照提交] {msg} ? (y/N): ").strip().lower()
                 if ans != "y":
                     return {"action": action, "ok": False, "error": "用户取消"}
-            subprocess.run(["git", "add", "-A"], cwd=str(root), check=True, timeout=30)
-            commit = subprocess.run(
-                ["git", "commit", "-m", msg],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-            )
+            add_res = run_subprocess_tree(["git", "add", "-A"], root, timeout=30, abort_event=abort_event)
+            if not add_res["ok"]:
+                return {"action": action, "ok": False, "error": add_res.get("stderr") or add_res.get("error")}
+            commit = run_subprocess_tree(["git", "commit", "-m", msg], root, timeout=30, abort_event=abort_event)
             return {
                 "action": action,
-                "ok": commit.returncode == 0,
-                "stdout": truncate(commit.stdout, 2000),
-                "stderr": truncate(commit.stderr, 2000),
+                "ok": commit["ok"],
+                "stdout": truncate(commit.get("stdout", ""), 2000),
+                "stderr": truncate(commit.get("stderr", ""), 2000),
             }
 
         if action == "run_cmd":
@@ -326,27 +510,115 @@ def execute_op(root: Path, op: dict, yolo: bool) -> dict:
                 if os.name == "nt"
                 else ["/bin/sh", "-c", cmd]
             )
-            proc = subprocess.run(
+            res = run_subprocess_tree(
                 shell_args,
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+                root,
                 timeout=int(op.get("timeout", 120)),
+                abort_event=abort_event,
+                detach=bool(op.get("detach", False)),
             )
-            return {
-                "action": action,
-                "command": cmd,
-                "ok": proc.returncode == 0,
-                "exit_code": proc.returncode,
-                "stdout": truncate(proc.stdout, 6000),
-                "stderr": truncate(proc.stderr, 4000),
-            }
+            return {"action": action, "command": cmd, **res}
 
         return {"action": action, "ok": False, "error": f"未知操作类型: {action}"}
     except Exception as e:
         return {"action": action, "ok": False, "error": str(e)}
+
+
+class JobManager:
+    """Async non-blocking job runner so Chrome MV3 service workers never time out on long ops."""
+
+    def __init__(self, state: BridgeState, yolo: bool):
+        self.state = state
+        self.yolo = yolo
+        self._lock = threading.Lock()
+        self._jobs: dict[str, dict] = {}
+        self._active_id: str | None = None
+
+    def active_job_id(self) -> str | None:
+        with self._lock:
+            return self._active_id
+
+    def start_job(self, ops: list[dict]) -> tuple[bool, dict]:
+        with self._lock:
+            if self._active_id and self._active_id in self._jobs and not self._jobs[self._active_id]["done"]:
+                active = self._jobs[self._active_id]
+                return False, {
+                    "error": "上一条指令仍在执行中，请等待或点击「中止」",
+                    "active_job_id": self._active_id,
+                    "elapsed_sec": round(time.monotonic() - active["started_mono"], 1),
+                }
+            job_id = secrets.token_hex(8)
+            abort_ev = threading.Event()
+            job = {
+                "job_id": job_id,
+                "done": False,
+                "aborted": False,
+                "started_mono": time.monotonic(),
+                "elapsed_sec": 0.0,
+                "current_op": 0,
+                "total_ops": len(ops),
+                "current_action": ops[0].get("action", "") if ops else "",
+                "results": [],
+                "abort_event": abort_ev,
+            }
+            self._jobs[job_id] = job
+            self._active_id = job_id
+            if len(self._jobs) > 40:
+                oldest = [k for k in self._jobs if k != self._active_id][: len(self._jobs) - 30]
+                for k in oldest:
+                    self._jobs.pop(k, None)
+
+        def _worker():
+            results = []
+            try:
+                with EXEC_LOCK:
+                    for idx, op in enumerate(ops):
+                        with self._lock:
+                            job["current_op"] = idx + 1
+                            job["current_action"] = str(op.get("action", ""))
+                        res = execute_op(self.state.root, op, self.yolo, abort_event=abort_ev)
+                        results.append(res)
+                        if abort_ev.is_set():
+                            break
+            finally:
+                with self._lock:
+                    job["results"] = results
+                    job["aborted"] = abort_ev.is_set()
+                    job["elapsed_sec"] = round(time.monotonic() - job["started_mono"], 1)
+                    job["done"] = True
+                    if self._active_id == job_id:
+                        self._active_id = None
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return True, {"job_id": job_id, "total_ops": len(ops)}
+
+    def get_job(self, job_id: str) -> dict | None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return None
+            elapsed = job["elapsed_sec"] if job["done"] else round(time.monotonic() - job["started_mono"], 1)
+            return {
+                "ok": True,
+                "job_id": job["job_id"],
+                "done": job["done"],
+                "aborted": job["aborted"],
+                "elapsed_sec": elapsed,
+                "current_op": job["current_op"],
+                "total_ops": job["total_ops"],
+                "current_action": job["current_action"],
+                "results": job["results"] if job["done"] else [],
+                "license": self.state.license_summary(),
+            }
+
+    def abort(self, job_id: str | None = None) -> dict:
+        with self._lock:
+            target_id = job_id or self._active_id
+            job = self._jobs.get(target_id) if target_id else None
+            if not job or job["done"]:
+                return {"ok": True, "aborted": False, "note": "当前无正在运行的任务"}
+            job["abort_event"].set()
+            return {"ok": True, "aborted": True, "job_id": target_id}
 
 
 def load_or_create_token(cli_token: str | None, base_dir: Path) -> str:
@@ -362,7 +634,12 @@ def load_or_create_token(cli_token: str | None, base_dir: Path) -> str:
     return new_token
 
 
-def make_handler(state: BridgeState, token: str, yolo: bool):
+class BridgeHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
     class BridgeHandler(BaseHTTPRequestHandler):
         def _send_json(self, code: int, payload: dict):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -396,14 +673,24 @@ def make_handler(state: BridgeState, token: str, yolo: bool):
                     200,
                     {
                         "ok": True,
+                        "version": "1.0.2",
                         "root": str(state.root),
                         "yolo": yolo,
+                        "active_job_id": jobs.active_job_id(),
                         "license": state.license_summary(),
                     },
                 )
                 return
             if self.path == "/selectors":
                 self._send_json(200, {"ok": True, "selectors": state.get_selectors()})
+                return
+            if self.path.startswith("/jobs/"):
+                job_id = self.path[len("/jobs/"):].split("?", 1)[0].strip("/")
+                info = jobs.get_job(job_id)
+                if info is None:
+                    self._send_json(404, {"ok": False, "error": "Job not found"})
+                    return
+                self._send_json(200, info)
                 return
             self._send_json(404, {"ok": False, "error": "Not Found"})
 
@@ -433,7 +720,16 @@ def make_handler(state: BridgeState, token: str, yolo: bool):
                 )
                 return
 
-            if self.path == "/execute":
+            if self.path == "/abort":
+                self._send_json(200, jobs.abort(None))
+                return
+
+            if self.path.startswith("/jobs/") and self.path.endswith("/abort"):
+                job_id = self.path[len("/jobs/"):-len("/abort")].strip("/")
+                self._send_json(200, jobs.abort(job_id))
+                return
+
+            if self.path in ("/execute", "/execute_async"):
                 ops = payload.get("ops", [])
                 if not isinstance(ops, list):
                     self._send_json(400, {"ok": False, "error": "ops 必须是数组"})
@@ -447,8 +743,22 @@ def make_handler(state: BridgeState, token: str, yolo: bool):
                         {"ok": False, "error": reason, "license": state.license_summary()},
                     )
                     return
-                with EXEC_LOCK:
+
+                if self.path == "/execute_async":
+                    ok, info = jobs.start_job(ops)
+                    self._send_json(202 if ok else 409, {"ok": ok, **info})
+                    return
+
+                if not EXEC_LOCK.acquire(timeout=0.5):
+                    self._send_json(
+                        409,
+                        {"ok": False, "error": "上一条指令仍在执行中，请等待或点击「中止」", "active_job_id": jobs.active_job_id()},
+                    )
+                    return
+                try:
                     results = [execute_op(state.root, op, yolo) for op in ops]
+                finally:
+                    EXEC_LOCK.release()
                 self._send_json(
                     200,
                     {"ok": True, "results": results, "license": state.license_summary()},
@@ -475,12 +785,14 @@ def create_server(
     actual_token = load_or_create_token(token, base_dir)
     actual_state = state_file or (base_dir / ".bridge_state.json")
     state = BridgeState(actual_state, root, cloud_url, base_dir)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(state, actual_token, yolo))
+    jobs = JobManager(state, yolo)
+    httpd = BridgeHTTPServer(("127.0.0.1", port), make_handler(state, jobs, actual_token, yolo))
     return httpd, state, actual_token
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Chat2Local Open-Core Sandbox Server")
+    qe_disabled = disable_windows_quick_edit()
+    parser = argparse.ArgumentParser(description="Chat2Local Open-Core Sandbox Server v1.0.2")
     parser.add_argument("--root", required=True, help="允许操作的工作目录（严格锁死在此目录内）")
     parser.add_argument("--port", type=int, default=18923, help="本地监听端口")
     parser.add_argument("--token", default=None, help="自定义鉴权 Token（不填则自动生成）")
@@ -497,10 +809,11 @@ def main():
     )
     lic = state.license_summary()
     print("=" * 64)
-    print(f"[Chat2Local 本地沙箱服务] http://127.0.0.1:{args.port}")
+    print(f"[Chat2Local 本地沙箱服务 v1.0.2] http://127.0.0.1:{args.port}")
     print(f"[工作目录] {state.root}")
     print(f"[授权状态] {lic['tier'].upper()} ({lic})")
     print(f"[权限模式] {'YOLO 全自动' if args.yolo else '安全确认模式 (终端 y/N)'}")
+    print(f"[防卡死保护] QuickEdit关闭={qe_disabled} | 异步轮询+进程树强杀已启用")
     print(f"[鉴权 Token] {token}")
     print("=" * 64)
     try:

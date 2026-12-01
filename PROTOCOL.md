@@ -21,10 +21,11 @@ The model outputs a fenced code block starting with either `###CHAT2LOCAL_V1###`
 | Action | Fields | Safety Guard |
 | :--- | :--- | :--- |
 | `list_dir` | `path`, `max_depth` | Workspace-locked; skips `node_modules`, `.git`, build folders |
+| `grep_search` | `path`, `query`, `case_sensitive`, `max_results` | Pure-stdlib workspace search; skips ignored dirs & secret patterns |
 | `read_file` | `path`, `start_line`, `end_line` | Blocks `.env`, `.pem`, `.key`, private key & mnemonic patterns |
 | `write_file` | `path`, `content` | Auto-backup to `.bridge_backup/` before overwrite; confirmation unless `--yolo` |
 | `replace_text` | `path`, `old_text`, `new_text`, `first_only` | Exact match check + auto-backup before edit |
-| `run_cmd` | `command`, `timeout` | Runs strictly inside workspace root; confirmation unless `--yolo` |
+| `run_cmd` | `command`, `timeout`, `detach` | Runs inside workspace root; `detach: true` starts daemons without blocking; timeout/abort kills full process tree |
 | `git_snapshot` | `message` | Optional pre-edit safety checkpoint commit or status summary |
 
 ## 3. Result Block (Local Server -> AI)
