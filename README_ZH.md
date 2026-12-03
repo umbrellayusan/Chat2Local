@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest"><img src="https://img.shields.io/badge/release-v1.0.2-38bdf8?style=flat-square" alt="Release v1.0.2" /></a>
+  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest"><img src="https://img.shields.io/badge/release-v1.1.0-38bdf8?style=flat-square" alt="Release v1.1.0" /></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-34d399?style=flat-square" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/依赖-零第三方包-0ea5e9?style=flat-square" alt="零第三方依赖" />
   <a href="https://crypto-winter.xyz/portal/?utm_source=github&utm_medium=readme_zh"><img src="https://img.shields.io/badge/Pro%20控制台-Base%20USDC-6366f1?style=flat-square" alt="Base USDC 控制台" /></a>
@@ -21,7 +21,7 @@
   <a href="./docs/TUTORIAL_ZH.md">保姆级中文教程</a> ·
   <a href="./docs/TUTORIAL_EN.md">English Tutorial</a> ·
   <a href="./PROTOCOL.md">通信协议规范</a> ·
-  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest">下载 v1.0.2 打包版</a> ·
+  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest">下载 v1.1.0 打包版</a> ·
   <a href="https://crypto-winter.xyz/portal/?utm_source=github&utm_medium=readme_zh">获取 Pro 与免费试用</a>
 </p>
 
@@ -34,7 +34,7 @@
 相比挂 Google Drive 双向同步（不仅会因 `node_modules` 碎文件卡死、还容易双端覆盖冲突），**Chat2Local** 直接通过“浏览器扩展 + 本机零依赖沙箱服务（仅监听 `127.0.0.1`）”，让网页版 AI **原生直连你的本地项目目录**：
 
 - **彻底免复制粘贴**：支持 `grep_search` 全库极速检索、读取代码、修改文件、执行编译/单测，并把报错日志自动回传给网页 AI 闭环修复。
-- **v1.0.2 防卡死异步引擎**：全新异步后台任务队列（`/execute_async`、`/jobs/<id>`、`/abort`），Windows 控制台自动免疫 QuickEdit 静默冻结，面板一键 **中止（Abort）** 彻底回收整个子进程树（`taskkill /F /T`），支持 `detach: true` 后台启动开发服务。
+- **v1.1.0 防卡死异步引擎**：全新异步后台任务队列（`/execute_async`、`/jobs/<id>`、`/abort`），Windows 控制台自动免疫 QuickEdit 静默冻结，面板一键 **中止（Abort）** 彻底回收整个子进程树（`taskkill /F /T`），支持 `detach: true` 后台启动开发服务。
 - **本地执行层 100% 开源透明**：纯 Python 标准库编写（零 `pip install` 第三方依赖），Web3 与全栈开发者 2 分钟即可审计完所有本地执行代码。
 - **多重硬安全护栏**：工作目录严格锁死、`.env` / 私钥 / 助记词硬拦截、改写前自动备份到 `.bridge_backup/`、连续 15 轮自动熔断防失控。
 - **无缝翻倍 IDE 额度**：把长文档、多语言页面、大段样板代码与跨窗口盲审交给网页版 Gemini / Claude 直接在本地盘干活，把宝贵的 IDE/CLI 额度留给高难排障与终审。
@@ -46,7 +46,7 @@
 | 功能项 | 开源免费版 | Pro 版（含 3 天 / 50 轮免费试用） |
 | :--- | :---: | :---: |
 | 100% 开源本地沙箱服务（仅监听 `127.0.0.1`，零依赖） | 支持 | 支持 |
-| v1.0.2 防卡死异步引擎 + 一键 Abort + `grep_search` | 支持 | 支持 |
+| v1.1.0 防卡死异步引擎 + 一键 Abort + `grep_search` | 支持 | 支持 |
 | 目录锁死 + 私钥/`.env` 拦截 + 自动备份 | 支持 | 支持 |
 | Gemini 网页版手动一键执行 | 支持 | 支持 |
 | **全自动连续闭环（免复制粘贴）** | 3 天 / 50 轮体验 | 不限次数 |
@@ -72,33 +72,39 @@
 
 ---
 
-## 2 分钟快速上手
+## 三步自动连接，无需保留终端
 
-### 1. 启动本地沙箱服务
+### 1. 下载并加载扩展
 
-需要 Python 3.10+（无需 `pip install` 任何第三方包）：
+从 [GitHub Releases](https://github.com/umbrellayusan/Chat2Local/releases) 获取 `Chat2Local-AllInOne-v1.1.0.zip` 并解压。在支持的 Chrome、Edge 或 Brave 中开启开发者模式，加载解压目录中的 `extension/`。Firefox 长期使用需安装发布后可用的签名扩展。Chromium 解压扩展使用固定 ID，Firefox 构建 ID 为 `chat2local@crypto-winter.xyz`。
 
-```powershell
-cd server
-python bridge_server.py --root "C:\path\to\your\project"
-# 需要全程免确认可加 --yolo（建议先 git commit 留好回滚点）
+### 2. 一键安装并选文件夹
+
+安装 Python 3.10+ 后，Windows 双击 `一键安装并开启自动连接.bat`。macOS 或 Linux 在解压目录运行 `bash install_mac_linux.sh`。在弹窗选择要授权的项目文件夹，连接后也可在扩展面板点击「选文件夹」。
+
+安装器会注册 Native Messaging。Windows 可在登录系统后静默自启。macOS/Linux 由已注册的浏览器按需唤醒。Brave 自动连接注册适用于 Windows 和 macOS。
+
+### 3. 打开对话并连接
+
+打开 Gemini、ChatGPT、Claude 或 DeepSeek，等待连接指示灯变绿。扩展会唤醒回环服务并自动取得本地 Token，安装完成后无需保留黑框终端或手抄 Token。点击 **① 一键让AI接入本地**，连接指令自动填入对话框。补充任务、检查内容后发送。已有 Pro 授权码时，在面板首屏粘贴并点击「激活」。
+
+## 通过 pipx 安装
+
+PyPI 包提供本地桥接器。浏览器扩展从发布包单独加载。PyPI 发布后执行：
+
+```sh
+pipx run --spec crypto-winter-chat2local chat2local install --root .
+pipx run --spec crypto-winter-chat2local chat2local status
+pipx run --spec crypto-winter-chat2local chat2local start --root .
 ```
 
-复制终端打印出的随机鉴权 `Token`。
+`install` 注册 Native Messaging 并启动后台桥接。省略 `--root` 时使用已有工作区或弹窗选择。`status` 检查带鉴权的 `127.0.0.1:18923/health`。本地服务尚未运行时，可用 `start` 前台启动。从源码运行仍可使用 `python server/bridge_server.py --root .`。
 
-### 2. 加载 Chrome / Edge 扩展
+如果需要在前台 `start` 运行时从另一终端查询状态，请先用 `pipx install crypto-winter-chat2local` 安装，再直接调用 `chat2local status`。同一包的并发 `pipx run` 可能等待缓存锁。
 
-1. 从 [GitHub Releases](https://github.com/umbrellayusan/Chat2Local/releases/latest) 下载 `Chat2Local-v1.0.2-Extension.zip` 并解压（或直接使用本仓库 `extension/` 目录）。
-2. 浏览器打开 `chrome://extensions/`（或 `edge://extensions/`）并开启右上角 **开发者模式**。
-3. 点击 **加载未封装的扩展程序**，选择 `extension/` 文件夹。
-4. 打开 Gemini / ChatGPT / Claude / DeepSeek 网页并按 `F5` 刷新。
-5. 在可拖拽的 **Chat2Local** 面板中粘贴 Token 点击 **连接**，即可开始使用。
+## 工作区与自动执行
 
-### 3. 告诉 AI 使用桥接协议
-
-在悬浮窗中点击 **复制引导词** 发送给 AI，然后直接说出你的代码修改需求即可。
-
----
+请选择单个项目目录。服务仅绑定 `127.0.0.1` 并通过 `X-Bridge-Token` 鉴权。受支持的文件操作会拦截 `.env` 和私钥文件，覆盖前备份到 `.bridge_backup/`。自动循环达到 15 轮会停下，Windows 上的中止操作使用 `taskkill /F /T` 结束任务进程树。一键安装会开启自动执行，请核对授权目录与发送到网页 AI 的内容。
 
 ## 更多 Crypto Winter Labs 开发者工具
 

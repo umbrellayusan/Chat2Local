@@ -25,7 +25,82 @@ BLOCKED_PATTERNS = (
 TRIAL_DAYS = 3
 TRIAL_MAX_RUNS = 50
 DEFAULT_CLOUD_URL = "https://crypto-winter.xyz"
+BRIDGE_VERSION = "1.1.0"
+DEFAULT_HOME_DIR = Path.home() / ".chat2local"
 EXEC_LOCK = threading.Lock()
+
+
+def load_home_config(home_dir: Path) -> dict:
+    cfg_path = home_dir / "config.json"
+    if not cfg_path.exists():
+        return {}
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_home_config(home_dir: Path, updates: dict) -> dict:
+    home_dir.mkdir(parents=True, exist_ok=True)
+    data = load_home_config(home_dir)
+    data.update({k: v for k, v in updates.items() if v is not None})
+    (home_dir / "config.json").write_text(
+        json.dumps(data, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return data
+
+
+def pick_directory_dialog(initial_dir: str = "") -> str | None:
+    """Open a native OS folder picker dialog so users never need to type paths manually."""
+    start = str(Path(initial_dir).expanduser()) if initial_dir else str(Path.home())
+    if os.name == "nt":
+        safe_start = start.replace("'", "''")
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
+            "$dlg.Description = '选择 Chat2Local 要锁定的本地项目文件夹'; "
+            f"if (Test-Path -LiteralPath '{safe_start}') {{ $dlg.SelectedPath = '{safe_start}' }}; "
+            "$owner = New-Object System.Windows.Forms.Form; $owner.TopMost = $true; "
+            "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }"
+        )
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+            )
+            chosen = (proc.stdout or "").strip().splitlines()
+            if chosen and Path(chosen[-1]).is_dir():
+                return str(Path(chosen[-1]).resolve())
+            return None
+        except Exception:
+            pass
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root_win = tk.Tk()
+        root_win.withdraw()
+        try:
+            root_win.attributes("-topmost", True)
+        except Exception:
+            pass
+        chosen = filedialog.askdirectory(
+            title="Select Chat2Local Workspace Folder",
+            initialdir=start if Path(start).is_dir() else str(Path.home()),
+        )
+        root_win.destroy()
+        if chosen and Path(chosen).is_dir():
+            return str(Path(chosen).resolve())
+    except Exception:
+        pass
+    return None
 
 
 def disable_windows_quick_edit() -> bool:
@@ -317,15 +392,22 @@ class BridgeState:
                 "3天/50次试用已结束。免费版可继续使用 Gemini 手动模式；多平台或全自动闭环请在 crypto-winter.xyz/portal/ 升级 Pro。",
             )
 
-    def set_workspace(self, next_root: str) -> tuple[bool, str]:
+    def set_workspace(self, next_root: str, allow_free: bool = False) -> tuple[bool, str]:
         with self.lock:
             info = self.license_summary()
-            if info["tier"] == "free":
-                return False, "面板内切换工作区为 Pro/试用功能，免费版请通过启动参数 --root 指定"
+            if not allow_free and info["tier"] == "free":
+                return False, "面板内手输切换工作区为 Pro/试用功能，免费版可点击「选文件夹」或使用 --root 指定"
             candidate = Path(next_root).expanduser().resolve()
             if not candidate.exists() or not candidate.is_dir():
                 return False, f"目录不存在: {next_root}"
             self.root = candidate
+            self.data["last_workspace"] = str(self.root)
+            self._save()
+            try:
+                if self.state_file.parent.name == ".chat2local":
+                    save_home_config(self.state_file.parent, {"workspace": str(self.root)})
+            except Exception:
+                pass
             return True, str(self.root)
 
     def activate_license(self, license_key: str, cloud_url_override: str = "") -> tuple[bool, dict]:
@@ -339,7 +421,7 @@ class BridgeState:
         req = urllib.request.Request(
             endpoint,
             data=payload,
-            headers={"Content-Type": "application/json", "User-Agent": "Chat2Local/1.0.2"},
+            headers={"Content-Type": "application/json", "User-Agent": f"Chat2Local/{BRIDGE_VERSION}"},
             method="POST",
         )
         try:
@@ -673,7 +755,7 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
                     200,
                     {
                         "ok": True,
-                        "version": "1.0.2",
+                        "version": BRIDGE_VERSION,
                         "root": str(state.root),
                         "yolo": yolo,
                         "active_job_id": jobs.active_job_id(),
@@ -718,6 +800,26 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
                     200,
                     {"ok": True, "root": msg, "yolo": yolo, "license": state.license_summary()},
                 )
+                return
+
+            if self.path == "/workspace/pick":
+                chosen = pick_directory_dialog(str(state.root))
+                if not chosen:
+                    self._send_json(200, {"ok": False, "cancelled": True, "root": str(state.root)})
+                    return
+                ok, msg = state.set_workspace(chosen, allow_free=True)
+                if not ok:
+                    self._send_json(400, {"ok": False, "error": msg})
+                    return
+                self._send_json(
+                    200,
+                    {"ok": True, "root": msg, "yolo": yolo, "license": state.license_summary()},
+                )
+                return
+
+            if self.path == "/shutdown":
+                self._send_json(200, {"ok": True, "shutting_down": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
 
             if self.path == "/abort":
@@ -780,10 +882,23 @@ def create_server(
     yolo: bool = False,
     cloud_url: str = DEFAULT_CLOUD_URL,
     state_file: Path | None = None,
+    home_dir: Path | None = None,
 ):
     base_dir = Path(__file__).resolve().parent
-    actual_token = load_or_create_token(token, base_dir)
-    actual_state = state_file or (base_dir / ".bridge_state.json")
+    storage_dir = home_dir.expanduser().resolve() if home_dir else base_dir
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    # Migrate legacy token/state from server/ into ~/.chat2local on first v1.1.0 run
+    if home_dir:
+        for fname in (".bridge_token", ".bridge_state.json"):
+            dst = storage_dir / fname
+            src = base_dir / fname
+            if not dst.exists() and src.exists():
+                try:
+                    shutil.copy2(src, dst)
+                except Exception:
+                    pass
+    actual_token = load_or_create_token(token, storage_dir)
+    actual_state = state_file or (storage_dir / ".bridge_state.json")
     state = BridgeState(actual_state, root, cloud_url, base_dir)
     jobs = JobManager(state, yolo)
     httpd = BridgeHTTPServer(("127.0.0.1", port), make_handler(state, jobs, actual_token, yolo))
@@ -792,34 +907,54 @@ def create_server(
 
 def main():
     qe_disabled = disable_windows_quick_edit()
-    parser = argparse.ArgumentParser(description="Chat2Local Open-Core Sandbox Server v1.0.2")
-    parser.add_argument("--root", required=True, help="允许操作的工作目录（严格锁死在此目录内）")
+    parser = argparse.ArgumentParser(description=f"Chat2Local Open-Core Sandbox Server v{BRIDGE_VERSION}")
+    parser.add_argument("--root", default=None, help="允许操作的工作目录（默认读取 ~/.chat2local/config.json）")
     parser.add_argument("--port", type=int, default=18923, help="本地监听端口")
-    parser.add_argument("--token", default=None, help="自定义鉴权 Token（不填则自动生成）")
+    parser.add_argument("--token", default=None, help="自定义鉴权 Token（不填则自动生成并持久保存）")
     parser.add_argument("--cloud-url", default=DEFAULT_CLOUD_URL, help="Pro 授权与选择器热更新服务端地址")
+    parser.add_argument("--home", default=str(DEFAULT_HOME_DIR), help="配置与 Token 统一存储目录（默认 ~/.chat2local）")
     parser.add_argument("--yolo", action="store_true", help="免确认执行写入与终端命令")
+    parser.add_argument("--quiet", action="store_true", help="静默后台模式（不输出启动横幅）")
     args = parser.parse_args()
 
-    root = Path(args.root).expanduser().resolve()
+    home_dir = Path(args.home).expanduser().resolve()
+    home_dir.mkdir(parents=True, exist_ok=True)
+    cfg = load_home_config(home_dir)
+    raw_root = args.root or cfg.get("workspace") or str(Path.home())
+    root = Path(raw_root).expanduser().resolve()
     if not root.exists() or not root.is_dir():
-        raise SystemExit(f"目录不存在: {root}")
+        root = Path.home().resolve()
 
     httpd, state, token = create_server(
-        root=root, port=args.port, token=args.token, yolo=args.yolo, cloud_url=args.cloud_url
+        root=root,
+        port=args.port,
+        token=args.token,
+        yolo=args.yolo,
+        cloud_url=args.cloud_url,
+        home_dir=home_dir,
     )
-    lic = state.license_summary()
-    print("=" * 64)
-    print(f"[Chat2Local 本地沙箱服务 v1.0.2] http://127.0.0.1:{args.port}")
-    print(f"[工作目录] {state.root}")
-    print(f"[授权状态] {lic['tier'].upper()} ({lic})")
-    print(f"[权限模式] {'YOLO 全自动' if args.yolo else '安全确认模式 (终端 y/N)'}")
-    print(f"[防卡死保护] QuickEdit关闭={qe_disabled} | 异步轮询+进程树强杀已启用")
-    print(f"[鉴权 Token] {token}")
-    print("=" * 64)
+    save_home_config(home_dir, {
+        "workspace": str(state.root),
+        "port": args.port,
+        "cloud_url": args.cloud_url,
+        "yolo": bool(args.yolo),
+    })
+    if not args.quiet:
+        lic = state.license_summary()
+        print("=" * 64)
+        print(f"[Chat2Local 本地沙箱服务 v{BRIDGE_VERSION}] http://127.0.0.1:{args.port}")
+        print(f"[工作目录] {state.root}")
+        print(f"[配置目录] {home_dir}")
+        print(f"[授权状态] {lic['tier'].upper()} ({lic})")
+        print(f"[权限模式] {'YOLO 全自动' if args.yolo else '安全确认模式 (终端 y/N)'}")
+        print(f"[防卡死保护] QuickEdit关闭={qe_disabled} | 异步轮询+进程树强杀已启用")
+        print(f"[鉴权 Token] {token}")
+        print("=" * 64)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nChat2Local 本地服务已停止。")
+        if not args.quiet:
+            print("\nChat2Local 本地服务已停止。")
         httpd.server_close()
 
 

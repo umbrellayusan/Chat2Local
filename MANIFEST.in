@@ -1,0 +1,3 @@
+include packaging_check.py
+include scripts/build_release.py
+exclude tests/test_bridge.py

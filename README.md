@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest"><img src="https://img.shields.io/badge/release-v1.0.2-38bdf8?style=flat-square" alt="Release v1.0.2" /></a>
+  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest"><img src="https://img.shields.io/badge/release-v1.1.0-38bdf8?style=flat-square" alt="Release v1.1.0" /></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-34d399?style=flat-square" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/dependencies-zero-0ea5e9?style=flat-square" alt="Zero Dependencies" />
   <a href="https://crypto-winter.xyz/portal/?utm_source=github&utm_medium=readme&utm_campaign=chat2local"><img src="https://img.shields.io/badge/Pro%20Portal-Base%20USDC-6366f1?style=flat-square" alt="Base USDC Portal" /></a>
@@ -21,7 +21,7 @@
   <a href="./docs/TUTORIAL_EN.md">Full Guide (EN)</a> ·
   <a href="./docs/TUTORIAL_ZH.md">保姆级教程 (ZH)</a> ·
   <a href="./PROTOCOL.md">Protocol Spec</a> ·
-  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest">Download v1.0.2</a> ·
+  <a href="https://github.com/umbrellayusan/Chat2Local/releases/latest">Download v1.1.0</a> ·
   <a href="https://crypto-winter.xyz/portal/?utm_source=github&utm_medium=readme">Pro Portal &amp; Free Trial</a>
 </p>
 
@@ -34,7 +34,7 @@ Already paying for **Gemini Pro, ChatGPT Plus, Claude Pro**, or using **DeepSeek
 Instead of fragile Google Drive two-way sync workarounds (which choke on `node_modules` and risk file conflicts), **Chat2Local** bridges your existing browser AI tabs **directly to a locked local workspace on `127.0.0.1`**:
 
 - **Zero copy-paste loop**: reads files, runs `grep_search` across your repo, applies edits, executes tests/builds, and feeds terminal output straight back to your Web AI chat.
-- **v1.0.2 Anti-Freeze Async Engine**: non-blocking background job queue (`/execute_async`, `/jobs/<id>`, `/abort`), Win32 QuickEdit freeze immunity on Windows, one-click **Abort** button with full process-tree cleanup (`taskkill /F /T`), and `detach: true` support for dev servers.
+- **v1.1.0 Anti-Freeze Async Engine**: non-blocking background job queue (`/execute_async`, `/jobs/<id>`, `/abort`), Win32 QuickEdit freeze immunity on Windows, one-click **Abort** button with full process-tree cleanup (`taskkill /F /T`), and `detach: true` support for dev servers.
 - **100% auditable local sandbox**: pure Python standard library (`zero pip install`), easy to audit in 2 minutes before running on sensitive Web3 or production repos.
 - **Hard security guardrails**: locked workspace root, `.env` / private-key / mnemonic blocking, automatic `.bridge_backup/` before every write, and a 15-turn auto-loop circuit breaker.
 - **Double your IDE quota cleanly**: let Web Gemini / Claude handle heavy codebase exploration, refactors, boilerplate, and cross-review directly on disk — keeping your IDE/CLI quota strictly for hard debugging and final verification.
@@ -46,7 +46,7 @@ Instead of fragile Google Drive two-way sync workarounds (which choke on `node_m
 | Feature | Open-Source Free | Pro (Includes 3-Day / 50-Run Free Trial) |
 | :--- | :---: | :---: |
 | 100% Auditable Local Sandbox Server (`127.0.0.1`, Zero Deps) | Yes | Yes |
-| v1.0.2 Async Anti-Freeze Engine + Abort + `grep_search` | Yes | Yes |
+| v1.1.0 Async Anti-Freeze Engine + Abort + `grep_search` | Yes | Yes |
 | Workspace Lock + Secret File Blocker + Auto-Backup | Yes | Yes |
 | Gemini Web Manual / One-Click Execution | Yes | Yes |
 | **Full Auto-Loop (Zero Copy-Paste)** | 3-Day / 50-Run Trial | Unlimited |
@@ -72,33 +72,39 @@ Instant on-chain checkout via **[crypto-winter.xyz/portal/](https://crypto-winte
 
 ---
 
-## Quick Start (2 Minutes)
+## Three steps to auto-connect
 
-### 1. Start the Local Sandbox Server
+### 1. Download and load the extension
 
-Requires Python 3.10+ (zero `pip install` needed):
+Get `Chat2Local-AllInOne-v1.1.0.zip` from [GitHub Releases](https://github.com/umbrellayusan/Chat2Local/releases) and extract it. In Chrome, Edge, or Brave on supported systems, enable developer mode and load the unpacked `extension/` folder. For persistent Firefox use, install the signed add-on when available. The unpacked Chromium manifest has a fixed ID and the Firefox build uses `chat2local@crypto-winter.xyz`.
 
-```powershell
-cd server
-python bridge_server.py --root "C:\path\to\your\project"
-# Add --yolo to skip terminal y/N prompts (commit your git branch first!)
+### 2. Run the one-click installer and choose a project folder
+
+With Python 3.10+ installed, double-click `一键安装并开启自动连接.bat` on Windows, or run `bash install_mac_linux.sh` in the extracted folder on macOS or Linux. Choose the project you want to share in the native folder picker. You can also select a folder from the Chat2Local panel after connecting.
+
+The installer registers the Native Messaging host. Windows can start the bridge silently at sign-in. macOS and Linux wake the bridge on demand through a registered browser. Brave registration is available on Windows and macOS.
+
+### 3. Open a chat and connect
+
+Open Gemini, ChatGPT, Claude, or DeepSeek and wait for the green connection indicator. The extension wakes the loopback service and retrieves the local token automatically, so you can close the installer and skip manual token copying. Click **① 一键让AI接入本地** to fill the chat composer with the connection instructions. Review the text, add your task, and send it. If you already have a Pro key, paste it into the activation box at the top of the panel and select **Activate**.
+
+## Install with pipx
+
+The Python package installs the local bridge. Load the browser extension separately from the release. Once the package is published:
+
+```sh
+pipx run --spec crypto-winter-chat2local chat2local install --root .
+pipx run --spec crypto-winter-chat2local chat2local status
+pipx run --spec crypto-winter-chat2local chat2local start --root .
 ```
 
-Copy the generated `X-Bridge-Token` printed in your terminal.
+`install` registers Native Messaging and starts the background bridge. Omit `--root` to use an existing configured project or choose a folder. `status` checks the authenticated `127.0.0.1:18923/health` endpoint. Use `start` for a foreground session when the bridge is not already running. You can still run `python server/bridge_server.py --root .` from a source checkout.
 
-### 2. Load the Chrome / Edge Extension
+To query status from a second terminal while foreground `start` is running, use `pipx install crypto-winter-chat2local` and call `chat2local status` directly. Concurrent `pipx run` invocations can wait on the same cache lock.
 
-1. Download the latest `Chat2Local-v1.0.2-Extension.zip` from [GitHub Releases](https://github.com/umbrellayusan/Chat2Local/releases/latest) (or use the `extension/` folder in this repo).
-2. Open `chrome://extensions/` (or `edge://extensions/`) and enable **Developer mode**.
-3. Click **Load unpacked** and select the `extension/` directory.
-4. Open Gemini, ChatGPT, Claude, or DeepSeek in your browser and press `F5`.
-5. Paste your local Token into the draggable **Chat2Local** panel and click **Connect**.
+## Workspace and automation
 
-### 3. Start Coding Without Copy-Paste
-
-Click **Copy Prompt** inside the panel (or paste [PROTOCOL.md](./PROTOCOL.md)), then describe your coding task normally.
-
----
+Choose a single project folder. The service binds to `127.0.0.1` and checks `X-Bridge-Token`. Supported file operations block `.env` and private-key files and back up overwritten files in `.bridge_backup/`. Automatic loops stop after 15 turns. On Windows Abort uses `taskkill /F /T` for the job’s process tree. The one-click installer enables automatic execution. Review the project you are authorizing and the content you send to your AI provider.
 
 ## Built by Crypto Winter Labs
 

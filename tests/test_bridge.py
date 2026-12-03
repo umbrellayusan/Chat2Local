@@ -214,6 +214,35 @@ class Chat2LocalTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_native_host_auto_starts_and_reuses_daemon(self):
+        import socket
+        from server.bridge_server import save_home_config
+        from server.native_host import _post_local, handle_request
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            free_port = s.getsockname()[1]
+
+        iso_home = self.base / ".chat2local_iso"
+        save_home_config(iso_home, {"workspace": str(self.ws), "port": free_port, "yolo": True})
+        res1 = handle_request({"action": "ensure_running"}, home_dir=iso_home)
+        try:
+            self.assertTrue(res1.get("ok"), msg=str(res1))
+            self.assertTrue(res1.get("auto_started"))
+            self.assertEqual(res1.get("port"), free_port)
+            self.assertTrue(res1.get("token"))
+            self.assertEqual(Path(res1["root"]).resolve(), self.ws.resolve())
+            self.assertEqual(res1["health"]["version"], "1.1.0")
+
+            # Second call reuses live daemon without spawning a second copy
+            res2 = handle_request({"action": "ensure_running"}, home_dir=iso_home)
+            self.assertTrue(res2.get("ok"))
+            self.assertFalse(res2.get("auto_started"))
+            self.assertEqual(res2.get("token"), res1.get("token"))
+        finally:
+            if res1.get("token"):
+                _post_local(free_port, res1["token"], "/shutdown", {})
+
 
 if __name__ == "__main__":
     unittest.main()

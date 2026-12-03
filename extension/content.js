@@ -5,6 +5,7 @@
   const MAX_STORED_HASHES = 300;
   const EDGE_GAP = 8;
   const SITE_URL = 'https://crypto-winter.xyz/';
+  const SETUP_URL = 'https://crypto-winter.xyz/zh/chat2local/';
   const PORTAL_URL = 'https://crypto-winter.xyz/portal/?lang=zh#chat2local-pro';
 
   const PROTOCOL_PROMPT = `You are connected to my local workspace via Chat2Local (crypto-winter.xyz).
@@ -89,9 +90,53 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
     return { key: 'gemini', cfg: platforms.gemini || null };
   }
 
+  const FALLBACK_SELECTORS = {
+    version: 'builtin-fallback',
+    platforms: {
+      gemini: {
+        label: 'Gemini',
+        hosts: ['gemini.google.com'],
+        code_blocks: ['code', 'pre'],
+        stop_selectors: ['button[aria-label*="Stop" i]', 'button[aria-label*="停止"]', 'mat-icon[data-mat-icon-name="stop"]'],
+        editor_selectors: ['rich-textarea .ql-editor[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]', '.ql-editor[contenteditable="true"]'],
+        send_selectors: ['button[aria-label*="Send" i]', 'button[aria-label*="发送"]', 'button.send-button'],
+      },
+      chatgpt: {
+        label: 'ChatGPT',
+        hosts: ['chatgpt.com', 'chat.openai.com'],
+        code_blocks: ['pre code', 'code'],
+        stop_selectors: ['button[data-testid="stop-button"]', 'button[aria-label*="Stop" i]', 'button[aria-label*="停止"]'],
+        editor_selectors: ['#prompt-textarea', 'div.ProseMirror[contenteditable="true"]', 'textarea[data-id="root"]'],
+        send_selectors: ['button[data-testid="send-button"]', 'button[aria-label*="Send prompt" i]', 'button[aria-label*="发送"]'],
+      },
+      claude: {
+        label: 'Claude',
+        hosts: ['claude.ai'],
+        code_blocks: ['pre code', 'code'],
+        stop_selectors: ['button[aria-label*="Stop" i]', 'button[aria-label*="停止"]'],
+        editor_selectors: ['div.ProseMirror[contenteditable="true"]', 'fieldset div[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]'],
+        send_selectors: ['button[aria-label*="Send" i]', 'button[aria-label*="发送"]'],
+      },
+      deepseek: {
+        label: 'DeepSeek',
+        hosts: ['chat.deepseek.com'],
+        code_blocks: ['pre code', 'code'],
+        stop_selectors: ['div[role="button"][aria-label*="Stop" i]', 'button[aria-label*="Stop" i]', 'button[aria-label*="停止"]'],
+        editor_selectors: ['textarea#chat-input', 'textarea'],
+        send_selectors: ['div[role="button"][aria-disabled="false"] svg', 'button[aria-label*="Send" i]', 'button[aria-label*="发送"]'],
+      },
+    },
+  };
+
   async function loadDefaultSelectors() {
-    const res = await fetch(chrome.runtime.getURL('selectors.default.json'));
-    return await res.json();
+    try {
+      const res = await fetch(chrome.runtime.getURL('selectors.default.json'));
+      if (!res.ok) return FALLBACK_SELECTORS;
+      const data = await res.json();
+      return (data && data.platforms) ? data : FALLBACK_SELECTORS;
+    } catch {
+      return FALLBACK_SELECTORS;
+    }
   }
 
   const hostEl = document.createElement('div');
@@ -150,12 +195,25 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
       </div>
       <div class="body">
         <div class="row" style="margin-bottom:6px;">
-          <span class="badge" id="planBadge">未连接</span>
-          <a class="link" href="${PORTAL_URL}" target="_blank" rel="noopener">Base USDC 升级 Pro ↗</a>
+          <span class="badge" id="planBadge">正在自动连接…</span>
+          <a class="link" href="${PORTAL_URL}" target="_blank" rel="noopener">购买/管理授权码 ↗</a>
         </div>
-        <div class="row">
-          <input id="tokenInput" type="password" placeholder="粘贴本地终端 Token" />
-          <button id="saveToken">连接</button>
+        <div class="subbox hidden" id="offlineBanner" style="border-color:#6e4020;background:#1a1510;">
+          <div style="font-size:11px;color:#f0c674;margin-bottom:6px;line-height:1.45;" id="offlineHint">
+            未检测到本地引擎。首次使用请双击压缩包内的「一键安装.bat」，之后每次打开网页将自动连接。
+          </div>
+          <div class="row" style="margin-bottom:0;">
+            <button id="reconnectBtn" class="primary" style="flex:1;">一键自动连接</button>
+            <a class="link" href="${SETUP_URL}" target="_blank" rel="noopener" style="white-space:nowrap;">下载安装包 ↗</a>
+          </div>
+        </div>
+        <div class="row" id="quickLicenseRow">
+          <input id="quickLicenseInput" type="text" placeholder="输入购买的授权码 (C2L-PRO-...)" />
+          <button id="quickActivateBtn" class="accent">激活</button>
+        </div>
+        <div class="row" id="wsRow" style="margin-bottom:6px;">
+          <div class="meta" id="wsLabel" style="flex:1;">工作区: 等待连接…</div>
+          <button id="pickWsBtn" title="弹出系统窗口选择要锁定的本地项目文件夹">选文件夹</button>
         </div>
         <div class="subbox hidden" id="settingsBox">
           <div class="meta" style="margin-bottom:4px;">Pro 授权码 (License Key)</div>
@@ -163,10 +221,16 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
             <input id="licenseInput" type="text" placeholder="C2L-PRO-..." />
             <button id="activateBtn" class="accent">激活</button>
           </div>
-          <div class="meta" style="margin-bottom:4px;">切换本地工作区路径 (Pro / 试用)</div>
-          <div class="row" style="margin-bottom:0;">
+          <div class="meta" style="margin-bottom:4px;">手动指定本地路径</div>
+          <div class="row">
             <input id="workspaceInput" type="text" placeholder="C:/path/to/project" />
             <button id="switchWsBtn">切换</button>
+          </div>
+          <div class="meta" style="margin-bottom:4px;">高级：手动 Token（通常无需填写）</div>
+          <div class="row" style="margin-bottom:0;">
+            <input id="tokenInput" type="password" placeholder="留空即自动获取" />
+            <button id="saveToken">连接</button>
+            <button id="restartBtn" title="重启后台本地引擎">重启</button>
           </div>
         </div>
         <div class="row">
@@ -175,16 +239,15 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
           <button id="abortBtn" class="danger hidden">中止</button>
         </div>
         <div class="row">
-          <button id="copyPromptBtn" style="flex:1;">复制引导词</button>
+          <button id="copyPromptBtn" class="accent" style="flex:1;" title="新对话第1句点一下：自动填入连接指令到输入框，在末尾写上你的任务发送即可">① 一键让AI接入本地</button>
           <button id="copyReplyBtn" class="hidden">复制结果</button>
           <button id="fixJsonBtn" class="accent hidden">让AI修JSON</button>
           <span id="stepInfo" style="color:#8b949e;font-size:11px;">0 / ${MAX_AUTO_STEPS}</span>
           <button id="resetSteps">清零</button>
         </div>
-        <div class="meta" id="wsLabel" style="margin-bottom:6px;">工作区: -</div>
-        <div class="log" id="logBox">等待连接本地 127.0.0.1:18923 ...</div>
+        <div class="log" id="logBox">正在自动连接本地沙箱...</div>
         <div class="footer">
-          <span>Powered by · v1.0.2</span>
+          <span>Chat2Local · v1.1.0 自动连接</span>
           <a class="link" style="font-size:10px;" href="${SITE_URL}" target="_blank" rel="noopener">crypto-winter.xyz ↗</a>
         </div>
       </div>
@@ -199,6 +262,10 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
   const planBadge = $('planBadge');
   const tokenInput = $('tokenInput');
   const licenseInput = $('licenseInput');
+  const quickLicenseRow = $('quickLicenseRow');
+  const quickLicenseInput = $('quickLicenseInput');
+  const offlineBanner = $('offlineBanner');
+  const offlineHint = $('offlineHint');
   const workspaceInput = $('workspaceInput');
   const settingsBox = $('settingsBox');
   const autoBtn = $('autoBtn');
@@ -209,6 +276,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
   const stepInfo = $('stepInfo');
   const wsLabel = $('wsLabel');
   const logBox = $('logBox');
+  let isConnected = false;
 
   function setLog(text, isErr = false) {
     logBox.textContent = text;
@@ -229,19 +297,25 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
     const lic = data && data.license ? data.license : {};
     const tier = lic.tier || 'free';
     if (tier === 'pro') {
-      planBadge.textContent = `Pro · 剩 ${lic.days_left ?? '-'} 天`;
+      const daysText = (lic.days_left && lic.days_left > 3650) ? '永久' : `剩 ${lic.days_left ?? '-'} 天`;
+      planBadge.textContent = `Pro 已激活 · ${daysText}`;
       planBadge.className = 'badge pro';
+      quickLicenseRow.classList.add('hidden');
     } else if (tier === 'trial') {
       planBadge.textContent = `试用 · 剩 ${lic.trial_runs_left ?? 0} 次 / ${lic.trial_days_left ?? 0} 天`;
       planBadge.className = 'badge trial';
+      quickLicenseRow.classList.remove('hidden');
     } else {
       planBadge.textContent = '免费版 (Gemini手动)';
       planBadge.className = 'badge';
+      quickLicenseRow.classList.remove('hidden');
     }
     if (data && data.root) {
-      wsLabel.textContent = `工作区: ${data.root}`;
+      const parts = String(data.root).split(/[\\/]/).filter(Boolean);
+      const shortName = parts.length ? parts[parts.length - 1] : data.root;
+      wsLabel.textContent = `工作区: ${shortName}`;
       wsLabel.title = data.root;
-      if (!workspaceInput.value) workspaceInput.value = data.root;
+      workspaceInput.value = data.root;
     }
   }
 
@@ -298,16 +372,60 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
       if (activePlatformCfg) platformBadge.textContent = activePlatformCfg.label;
     }
   }
-  async function pingServer() {
-    const res = await sendBg({ type: 'PING', token });
-    if (!res || !res.ok) {
-      dot.classList.remove('ok'); planBadge.textContent = '未连接'; planBadge.className = 'badge';
-      setLog(res && res.status === 401 ? 'Token 校验失败，请重新粘贴终端里的 Token' : '未检测到本地 127.0.0.1:18923 服务', true);
-      return;
+  let contextInvalidated = false;
+  let reconnectTimer = null;
+
+  function handleContextInvalidated() {
+    contextInvalidated = true;
+    isConnected = false;
+    if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null; }
+    dot.classList.remove('ok');
+    planBadge.textContent = '请刷新网页';
+    planBadge.className = 'badge trial';
+    offlineBanner.classList.remove('hidden');
+    offlineHint.textContent = '插件刚完成更新或重载，点下方按钮刷新一下当前网页即可秒恢复连接（您的永久授权与配置已保存）。';
+    $('reconnectBtn').textContent = '一键刷新本页恢复连接';
+    setLog('插件已更新：点「一键刷新本页恢复连接」或按 F5 即可恢复', true);
+  }
+
+  async function pingServer(tryNative = true, silent = false) {
+    if (contextInvalidated) return false;
+    if (!silent) setLog(tryNative ? '正在自动连接本地引擎...' : '正在检查本地连接...');
+    const res = await sendBg({ type: tryNative ? 'AUTO_CONNECT' : 'PING', token, tryNative });
+    if (res && /Extension context invalidated/i.test(String(res.error || ''))) {
+      handleContextInvalidated();
+      return false;
     }
-    dot.classList.add('ok'); renderServerStatus(res.data);
-    setLog(`已连接 (${res.data && res.data.yolo ? 'YOLO' : '安全确认'})，等待新指令`);
+    if (!res || !res.ok) {
+      isConnected = false;
+      dot.classList.remove('ok');
+      planBadge.textContent = '未连接';
+      planBadge.className = 'badge';
+      offlineBanner.classList.remove('hidden');
+      $('reconnectBtn').textContent = '一键自动连接';
+      if (res && res.nativeMissing) {
+        offlineHint.textContent = '首次使用请双击下载包内的「一键安装并开启自动连接.bat」，安装后每次打开网页将自动亮绿灯连接。';
+      } else if (res && res.status === 401) {
+        offlineHint.textContent = '检测到旧终端占用端口（Token 不一致），请关闭旧黑框后点「一键自动连接」。';
+      } else {
+        offlineHint.textContent = (res && res.error) ? `连接提示：${res.error}` : '未检测到本地 127.0.0.1:18923 引擎，点击下方一键自动连接。';
+      }
+      if (!silent) {
+        setLog(res && res.status === 401 ? 'Token 不一致：请关闭旧终端黑框或重新一键连接' : '等待本地引擎就绪（首次请运行「一键安装.bat」）', true);
+      }
+      return false;
+    }
+    if (res.token && res.token !== token) {
+      token = res.token;
+      tokenInput.value = token;
+    }
+    isConnected = true;
+    dot.classList.add('ok');
+    offlineBanner.classList.add('hidden');
+    renderServerStatus(res.data);
+    setLog(res.autoStarted ? '已自动唤醒并连接本地引擎，可直接开始使用！' : `已自动连接 (${res.data && res.data.yolo ? '全自动' : '安全确认'})，等待新指令`);
     syncSelectorsFromLocal();
+    return true;
   }
 
   function queryFirstVisible(selectors) {
@@ -449,6 +567,10 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
       setLog('当前已有指令正在运行，请等待或点击红色「中止」按钮', true);
       return;
     }
+    if (!isConnected) {
+      const woke = await pingServer(true, false);
+      if (!woke) return;
+    }
     setRunningUI(true);
     activeJobId = null;
     fixJsonBtn.classList.add('hidden');
@@ -525,15 +647,67 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
     }
   }
 
+  async function doActivateLicense(rawKey) {
+    const key = (rawKey || '').trim();
+    if (!key) { setLog('请先输入购买的授权码 (C2L-PRO-...)', true); return; }
+    quickLicenseInput.value = key;
+    licenseInput.value = key;
+    setLog('正在自动连接并激活 Pro 授权码...');
+    const res = await sendBg({ type: 'ACTIVATE_LICENSE', token, licenseKey: key });
+    if (res && res.token && res.token !== token) {
+      token = res.token;
+      tokenInput.value = token;
+    }
+    if (!res || !res.ok) {
+      if (res && res.nativeMissing) {
+        offlineBanner.classList.remove('hidden');
+        setLog('已记住授权码：请先双击「一键安装.bat」，连接后点一下激活即可生效', true);
+      } else {
+        setLog(`激活失败: ${(res && res.data && res.data.error) || (res && res.error) || '请检查网络或授权码'}`, true);
+      }
+      return;
+    }
+    isConnected = true;
+    dot.classList.add('ok');
+    offlineBanner.classList.add('hidden');
+    renderServerStatus(res.data);
+    setLog('🎉 Pro 授权已激活并自动绑定本机！');
+    syncSelectorsFromLocal();
+  }
+
   $('toggleFold').onclick = () => { const folded = card.classList.toggle('collapsed'); $('toggleFold').textContent = folded ? '展开' : '收起'; requestAnimationFrame(keepInsideViewport); };
   $('toggleSettings').onclick = () => { settingsBox.classList.toggle('hidden'); requestAnimationFrame(keepInsideViewport); };
-  $('saveToken').onclick = () => { token = tokenInput.value.trim(); chrome.storage.local.set({ c2lToken: token }, () => pingServer()); };
-  $('activateBtn').onclick = async () => {
-    const key = licenseInput.value.trim(); if (!key) { setLog('请先输入 License Key', true); return; }
-    setLog('正在校验 License...');
-    const res = await sendBg({ type: 'ACTIVATE_LICENSE', token, licenseKey: key });
-    if (!res || !res.ok) { setLog(`激活失败: ${(res && res.data && res.data.error) || (res && res.error) || '请检查网络或密钥'}`, true); return; }
-    renderServerStatus(res.data); setLog('Pro 授权激活成功！'); syncSelectorsFromLocal();
+  $('saveToken').onclick = () => { token = tokenInput.value.trim(); chrome.storage.local.set({ c2lToken: token }, () => pingServer(!token, false)); };
+  $('reconnectBtn').onclick = () => {
+    if (contextInvalidated) { window.location.reload(); return; }
+    pingServer(true, false);
+  };
+  $('restartBtn').onclick = async () => {
+    setLog('正在重启本地后台引擎...');
+    const res = await sendBg({ type: 'RESTART_BRIDGE', token });
+    if (res && res.ok) {
+      if (res.token) { token = res.token; tokenInput.value = token; }
+      isConnected = true; dot.classList.add('ok'); offlineBanner.classList.add('hidden');
+      renderServerStatus(res.data);
+      setLog('本地引擎已重启并自动重连');
+    } else {
+      setLog(`重启失败: ${(res && res.error) || '请检查是否已运行一键安装'}`, true);
+    }
+  };
+  $('quickActivateBtn').onclick = () => doActivateLicense(quickLicenseInput.value);
+  $('activateBtn').onclick = () => doActivateLicense(licenseInput.value);
+  $('pickWsBtn').onclick = async () => {
+    setLog('正在打开系统文件夹选择窗口...');
+    const res = await sendBg({ type: 'PICK_WORKSPACE', token });
+    if (res && res.token) { token = res.token; tokenInput.value = token; }
+    if (res && res.cancelled) { setLog('已取消切换工作区'); return; }
+    if (!res || !res.ok) {
+      setLog(`选择目录失败: ${(res && res.data && res.data.error) || (res && res.error) || '请先连接本地引擎'}`, true);
+      return;
+    }
+    isConnected = true; dot.classList.add('ok'); offlineBanner.classList.add('hidden');
+    renderServerStatus(res.data);
+    setLog(`已锁定本地目录: ${res.data && res.data.root ? res.data.root : '成功'}`);
   };
   $('switchWsBtn').onclick = async () => {
     const nextRoot = workspaceInput.value.trim(); if (!nextRoot) return;
@@ -548,7 +722,20 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
   };
   $('resetSteps').onclick = () => { autoSteps = 0; updateAutoUI(); setLog('连续计数已清零'); };
   $('copyPromptBtn').onclick = async () => {
-    try { await navigator.clipboard.writeText(PROTOCOL_PROMPT); setLog('协议引导词已复制，粘贴发给 AI 即可开始'); } catch { setLog('复制失败，请查看 PROTOCOL.md', true); }
+    const starterText = `${PROTOCOL_PROMPT}\n\n我的任务（请直接开始）：\n`;
+    try { await navigator.clipboard.writeText(starterText); } catch {}
+    const editor = queryFirstVisible(activePlatformCfg && activePlatformCfg.editor_selectors);
+    if (editor) {
+      const existing = (editor.tagName === 'TEXTAREA' ? editor.value : (editor.innerText || editor.textContent || '')).trim();
+      const combined = existing && !existing.includes('###CHAT2LOCAL_V1###')
+        ? `${PROTOCOL_PROMPT}\n\n我的任务：\n${existing}`
+        : starterText;
+      if (editor.tagName === 'TEXTAREA') fillTextarea(editor, combined);
+      else fillContentEditable(editor, combined);
+      setLog('已自动填入输入框！在末尾写上你的任务按回车发送即可（同一对话只需点 1 次）');
+    } else {
+      setLog('已复制连接指令：请 Ctrl+V 粘贴到新对话第 1 句，在末尾写上任务发送即可');
+    }
   };
   copyReplyBtn.onclick = async () => {
     if (!lastReplyText) return;
@@ -603,7 +790,10 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
       if (saved.c2lPos && typeof saved.c2lPos.left === 'number' && typeof saved.c2lPos.top === 'number') {
         requestAnimationFrame(() => applyPosition(saved.c2lPos.left, saved.c2lPos.top));
       }
-      pingServer();
+      pingServer(true, false);
+      reconnectTimer = setInterval(() => {
+        if (!contextInvalidated && !isConnected && !isRunning) pingServer(!token, true);
+      }, 12000);
       setTimeout(() => { for (const b of scanCommandBlocks().blocks) markHashExecuted(b.hash, true); initializedHistory = true; }, 2200);
     });
     setInterval(() => {

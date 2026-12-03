@@ -1,4 +1,5 @@
 const DEFAULT_BRIDGE_BASE = 'http://127.0.0.1:18923';
+const NATIVE_HOST_NAME = 'xyz.cryptowinter.chat2local';
 
 async function callLocal(path, method, token, body, timeoutMs = 15000) {
   const headers = { 'X-Bridge-Token': token || '' };
@@ -23,10 +24,126 @@ async function callLocal(path, method, token, body, timeoutMs = 15000) {
   }
 }
 
+function sendNative(payload) {
+  return new Promise((resolve) => {
+    if (!chrome.runtime || typeof chrome.runtime.sendNativeMessage !== 'function') {
+      resolve({ ok: false, nativeMissing: true, error: '当前浏览器未启用 Native Messaging' });
+      return;
+    }
+    try {
+      chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, payload, (res) => {
+        if (chrome.runtime.lastError) {
+          const msg = chrome.runtime.lastError.message || '未检测到本地自动连接宿主';
+          const missing = /not found|forbidden|specified native messaging host/i.test(msg);
+          resolve({ ok: false, nativeMissing: missing, error: msg });
+          return;
+        }
+        resolve(res || { ok: false, error: '本地宿主无响应' });
+      });
+    } catch (err) {
+      resolve({ ok: false, nativeMissing: true, error: String(err) });
+    }
+  });
+}
+
+async function persistToken(token) {
+  if (!token) return;
+  try {
+    await chrome.storage.local.set({ c2lToken: token });
+  } catch {}
+}
+
+async function ensureConnected(currentToken, tryNative = true) {
+  let token = (currentToken || '').trim();
+  if (token) {
+    const quick = await callLocal('/health', 'GET', token, undefined, 2500);
+    if (quick.ok) {
+      return { ok: true, status: 200, token, data: quick.data, autoConnected: false };
+    }
+    if (!tryNative) {
+      return { ...quick, token };
+    }
+  } else if (!tryNative) {
+    return { ok: false, status: 0, error: '尚未配置本地服务 Token' };
+  }
+
+  const nativeRes = await sendNative({ action: 'ensure_running' });
+  if (nativeRes && nativeRes.ok && nativeRes.token) {
+    await persistToken(nativeRes.token);
+    const health = nativeRes.health || (await callLocal('/health', 'GET', nativeRes.token, undefined, 4000)).data || {};
+    return {
+      ok: true,
+      status: 200,
+      token: nativeRes.token,
+      data: health,
+      autoConnected: true,
+      autoStarted: Boolean(nativeRes.auto_started),
+    };
+  }
+
+  // Fallback: if user ran manual bridge_server.py with saved token, return original ping error clearly
+  if (token) {
+    const retry = await callLocal('/health', 'GET', token, undefined, 2500);
+    if (retry.ok) return { ok: true, status: 200, token, data: retry.data, autoConnected: false };
+    return {
+      ok: false,
+      status: retry.status,
+      error: retry.status === 401 ? 'Token 校验失败' : (nativeRes.error || retry.error),
+      nativeMissing: Boolean(nativeRes.nativeMissing),
+    };
+  }
+  return {
+    ok: false,
+    status: 0,
+    error: nativeRes.error || '未检测到本地自动连接服务',
+    nativeMissing: Boolean(nativeRes.nativeMissing),
+  };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const token = msg.token || '';
+
+  if (msg.type === 'AUTO_CONNECT') {
+    ensureConnected(token, true).then(sendResponse);
+    return true;
+  }
   if (msg.type === 'PING') {
-    callLocal('/health', 'GET', token, undefined, 6000).then(sendResponse);
+    ensureConnected(token, Boolean(msg.tryNative)).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'RESTART_BRIDGE') {
+    sendNative({ action: 'restart' }).then(async (res) => {
+      if (res && res.ok && res.token) {
+        await persistToken(res.token);
+        sendResponse({ ok: true, status: 200, token: res.token, data: res.health || {}, autoConnected: true });
+      } else {
+        sendResponse(res || { ok: false, error: '重启失败' });
+      }
+    });
+    return true;
+  }
+  if (msg.type === 'PICK_WORKSPACE') {
+    (async () => {
+      const conn = await ensureConnected(token, true);
+      if (conn.ok) {
+        const picked = await callLocal('/workspace/pick', 'POST', conn.token, {}, 125000);
+        if (picked.ok && picked.data && picked.data.ok) {
+          sendResponse({ ok: true, status: 200, token: conn.token, data: picked.data });
+          return;
+        }
+        if (picked.data && picked.data.cancelled) {
+          sendResponse({ ok: false, cancelled: true, token: conn.token });
+          return;
+        }
+      }
+      const nativePick = await sendNative({ action: 'pick_workspace' });
+      if (nativePick && nativePick.ok && nativePick.token) {
+        await persistToken(nativePick.token);
+        sendResponse({ ok: true, status: 200, token: nativePick.token, data: nativePick.health || { root: nativePick.root } });
+      } else {
+        sendResponse(nativePick || { ok: false, error: '无法打开系统文件夹选择器' });
+      }
+    })().catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
   if (msg.type === 'EXECUTE_ASYNC') {
@@ -56,10 +173,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'ACTIVATE_LICENSE') {
-    callLocal('/license/activate', 'POST', token, {
-      license_key: msg.licenseKey || '',
-      cloud_url: msg.cloudUrl || '',
-    }, 15000).then(sendResponse);
+    (async () => {
+      const conn = await ensureConnected(token, true);
+      if (!conn.ok) {
+        sendResponse({ ok: false, status: 0, nativeMissing: conn.nativeMissing, error: conn.error || '请先完成一键安装以连接本地引擎' });
+        return;
+      }
+      const res = await callLocal('/license/activate', 'POST', conn.token, {
+        license_key: msg.licenseKey || '',
+        cloud_url: msg.cloudUrl || '',
+      }, 15000);
+      sendResponse({ ...res, token: conn.token });
+    })().catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
   if (msg.type === 'SET_WORKSPACE') {

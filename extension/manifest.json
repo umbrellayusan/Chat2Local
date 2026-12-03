@@ -1,10 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Chat2Local (crypto-winter.xyz)",
-  "version": "1.0.2",
-  "description": "Bridge Gemini, ChatGPT, Claude & DeepSeek Web to a strictly sandboxed local workspace. Powered by crypto-winter.xyz.",
+  "version": "1.1.0",
+  "description": "Auto-connect Gemini, ChatGPT, Claude & DeepSeek Web to a strictly sandboxed local workspace. Powered by crypto-winter.xyz.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2tmR4/sMr3mxR0PwLkipasetknNwhj+QJukq5wNxX4uexCFwgit66PcWUvrmMOtGHBE29+R443sg/5GuE7d+hWqmb3rdkpGQ806RWtESn6uZBm6qbGF/969p3n3V49yWbWb9bbqStEG+f1H1/aDAtdO5O5IpV433mfUQP/OmZtDrzH+vHpu8cOH+7JSFr5BfQ6AVDfn4GW9dKugyBGQaeCO/L4cMHwg/OKkUVXM/Yub3wTGASMfPwA/PFb77/TvUWtxBk1+BJI+vHOhq3yz5c3zzHC0imXkPXp+41ajQaoen/ZdkXu7zAu2C1zgTDywy1OpgjP1RqTtlBycnpOp2yQIDAQAB",
   "permissions": [
-    "storage"
+    "storage",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "http://127.0.0.1:18923/*"
