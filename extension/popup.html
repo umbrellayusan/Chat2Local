@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat2Local</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main id="app" data-state="checking">
+  <header class="top">
+    <div class="brand"><span class="logo">C2L</span><span class="name">Chat2Local</span></div>
+    <span class="pill" id="planPill">…</span>
+  </header>
+
+  <section class="hero">
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText" data-i18n="checking">Checking…</span></div>
+    <h1 id="headline" data-i18n="h_checking">Connecting to your local engine…</h1>
+    <p id="subline" class="sub" data-i18n="s_checking">Everything stays on 127.0.0.1.</p>
+  </section>
+
+  <!-- STATE: offline / first run (single step) -->
+  <section class="panel only-offline">
+    <div class="step"><span class="num">1</span><div><strong data-i18n="step_install">Run the one-click installer once</strong><small data-i18n="step_install_sub">After that, every AI tab connects itself.</small></div></div>
+    <button id="getBtn" class="btn primary" data-i18n="btn_get">Get installer</button>
+    <button id="retryBtn" class="btn ghost" data-i18n="btn_retry">I installed it — connect</button>
+    <p id="errorHint" class="hint hidden"></p>
+  </section>
+
+  <!-- STATE: online -->
+  <section class="panel only-online">
+    <div class="ws">
+      <div><small data-i18n="ws_label">Locked workspace</small><strong id="wsName">—</strong></div>
+      <button id="pickBtn" class="btn small" data-i18n="btn_pick">Choose folder</button>
+    </div>
+    <small class="label" data-i18n="open_label">Open an AI chat to start</small>
+    <div class="chips">
+      <button class="chip" data-url="https://gemini.google.com/">Gemini</button>
+      <button class="chip" data-url="https://chatgpt.com/">ChatGPT</button>
+      <button class="chip" data-url="https://claude.ai/">Claude</button>
+      <button class="chip" data-url="https://chat.deepseek.com/">DeepSeek</button>
+    </div>
+  </section>
+
+  <!-- License (collapsed, never blocks first run) -->
+  <details class="lic only-online" id="licBox">
+    <summary data-i18n="lic_sum">Have a Pro license key?</summary>
+    <div class="row">
+      <input id="licInput" type="text" placeholder="C2L-PRO-..." autocomplete="off" spellcheck="false">
+      <button id="licBtn" class="btn small accent" data-i18n="btn_activate">Activate</button>
+    </div>
+    <a id="buyLink" class="link" target="_blank" rel="noopener" data-i18n="lic_buy">Get / manage license ↗</a>
+  </details>
+
+  <footer>
+    <span data-i18n="foot">No code uploaded · local sandbox only</span>
+    <a id="helpLink" class="link" target="_blank" rel="noopener" data-i18n="help">Help ↗</a>
+  </footer>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

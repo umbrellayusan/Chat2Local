@@ -1,0 +1,45 @@
+:root{--bg:#0d1117;--card:#161b22;--line:#262d38;--txt:#e6edf3;--mut:#8b949e;--acc:#4f9dff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--pro:#a371f7}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.45 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans","Malgun Gothic",sans-serif}
+#app{width:340px;padding:14px 14px 10px}
+.hidden{display:none!important}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.brand{display:flex;align-items:center;gap:8px}
+.logo{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#4f9dff,#7c5cff);font-size:9px;font-weight:800;color:#fff;letter-spacing:.3px}
+.name{font-weight:700;font-size:14px}
+.pill{font-size:11px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.pill.pro{color:var(--pro);border-color:var(--pro)}.pill.trial{color:var(--warn);border-color:var(--warn)}
+.hero{margin-bottom:12px}
+.status{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+[data-state=online] .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+[data-state=offline] .dot{background:var(--warn)}
+[data-state=checking] .dot{animation:p 1s infinite alternate}
+@keyframes p{to{opacity:.25}}
+h1{font-size:18px;line-height:1.25;margin:6px 0 3px;font-weight:700}
+.sub{margin:0;color:var(--mut)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.step{display:flex;gap:10px;margin-bottom:12px}
+.num{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#04111f;font-weight:800;font-size:12px}
+.step strong{display:block}.step small,small{color:var(--mut);font-size:11px}
+.btn{width:100%;font:inherit;font-weight:600;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:9px;padding:9px 12px;cursor:pointer;transition:.15s}
+.btn:hover{border-color:var(--acc)}.btn:disabled{opacity:.5;cursor:wait}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#04111f;margin-bottom:7px}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn.ghost{background:transparent}
+.btn.small{width:auto;padding:6px 10px;font-size:12px}
+.btn.accent{background:var(--pro);border-color:var(--pro);color:#fff}
+.hint{margin:9px 0 0;font-size:11.5px;color:var(--warn)}
+.ws{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.ws strong{display:block;max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.label{display:block;margin-bottom:6px}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.chip{font:inherit;font-weight:600;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:9px;padding:8px;cursor:pointer}
+.chip:hover{border-color:var(--acc);color:var(--acc)}
+.lic{border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:10px;color:var(--mut)}
+.lic summary{cursor:pointer;font-size:12px}
+.lic .row{display:flex;gap:6px;margin:9px 0 6px}
+.lic input{flex:1;min-width:0;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font:inherit}
+.link{color:var(--acc);text-decoration:none;font-size:11.5px}.link:hover{text-decoration:underline}
+footer{display:flex;justify-content:space-between;color:var(--mut);font-size:11px}
+[data-state=online] .only-offline,[data-state=checking] .only-offline,[data-state=offline] .only-online,[data-state=checking] .only-online{display:none}

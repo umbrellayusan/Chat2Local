@@ -31,59 +31,103 @@ from native_host import HOST_NAME, ensure_server_running
 
 FIXED_UNPACKED_EXT_ID = "hcphoijmjncfokocfcfgaoijbkneffgm"
 FIREFOX_ADDON_ID = "chat2local@crypto-winter.xyz"
+# Fill in after the first store publication (Chrome Web Store / Edge Add-ons assign their own IDs).
+# Discovery below already picks up any installed copy automatically; pinning here also covers the
+# "installer first, extension second" order. Extra IDs can also come from --extra-id or CHAT2LOCAL_EXT_IDS.
+KNOWN_STORE_EXT_IDS: tuple[str, ...] = ()
+NAME_MARKERS = ("chat2local", "gemini local bridge", "crypto-winter")
+CHROMIUM_ID_CHARS = frozenset("abcdefghijklmnop")
 
 
-def discover_installed_chromium_ext_ids() -> list[str]:
-    """Find any already-installed Chat2Local / Gemini Local Bridge extension IDs."""
-    found: set[str] = {FIXED_UNPACKED_EXT_ID}
-    candidates: list[Path] = []
+def is_chromium_ext_id(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 32 and set(value) <= CHROMIUM_ID_CHARS
+
+
+def default_chromium_roots() -> list[Path]:
+    """User-data roots of Chromium-family browsers (Chrome, Edge, Brave, Chromium, Vivaldi, Opera)."""
+    home = Path.home()
     if os.name == "nt":
-        local_app = Path(os.environ.get("LOCALAPPDATA", ""))
-        for rel in (
-            r"Google\Chrome\User Data",
-            r"Microsoft\Edge\User Data",
-            r"BraveSoftware\Brave-Browser\User Data",
-        ):
-            p = local_app / rel
-            if p.exists():
-                candidates.append(p)
-    elif sys.platform == "darwin":
-        home = Path.home()
-        for rel in (
-            "Library/Application Support/Google/Chrome",
-            "Library/Application Support/Microsoft Edge",
-            "Library/Application Support/BraveSoftware/Brave-Browser",
-        ):
-            p = home / rel
-            if p.exists():
-                candidates.append(p)
+        local = os.environ.get("LOCALAPPDATA")
+        roaming = os.environ.get("APPDATA")
+        rels = [Path(local) / r for r in (
+            r"Google\Chrome\User Data", r"Google\Chrome Beta\User Data", r"Google\Chrome SxS\User Data",
+            r"Microsoft\Edge\User Data", r"Microsoft\Edge Beta\User Data", r"Microsoft\Edge Dev\User Data",
+            r"BraveSoftware\Brave-Browser\User Data", r"Chromium\User Data", r"Vivaldi\User Data",
+        )] if local else []
+        if roaming:
+            rels.append(Path(roaming) / r"Opera Software\Opera Stable")
+        return [p for p in rels if p.exists()]
+    if sys.platform == "darwin":
+        base = home / "Library/Application Support"
+        rels = [base / r for r in (
+            "Google/Chrome", "Google/Chrome Beta", "Google/Chrome Canary", "Microsoft Edge", "Microsoft Edge Beta",
+            "Microsoft Edge Dev", "BraveSoftware/Brave-Browser", "Chromium", "Vivaldi", "com.operasoftware.Opera",
+        )]
     else:
-        home = Path.home()
-        for rel in (
-            ".config/google-chrome",
-            ".config/microsoft-edge",
-            ".config/chromium",
-            ".config/BraveSoftware/Brave-Browser",
-        ):
-            p = home / rel
-            if p.exists():
-                candidates.append(p)
+        rels = [home / r for r in (
+            ".config/google-chrome", ".config/google-chrome-beta", ".config/microsoft-edge", ".config/microsoft-edge-beta",
+            ".config/microsoft-edge-dev", ".config/chromium", ".config/BraveSoftware/Brave-Browser", ".config/vivaldi",
+            "snap/chromium/common/chromium", ".var/app/com.google.Chrome/config/google-chrome",
+            ".var/app/com.microsoft.Edge/config/microsoft-edge", ".var/app/org.chromium.Chromium/config/chromium",
+        )]
+    return [p for p in rels if p.exists()]
 
-    for base in candidates:
-        for fname in ("Secure Preferences", "Preferences"):
-            for pref in base.glob(f"*/{fname}"):
-                try:
-                    data = json.loads(pref.read_text(encoding="utf-8"))
-                    settings = data.get("extensions", {}).get("settings", {})
-                    for eid, info in settings.items():
-                        name = str((info.get("manifest") or {}).get("name") or "").lower()
-                        path_str = str(info.get("path") or "").lower()
-                        if any(k in name or k in path_str for k in ("chat2local", "gemini local bridge", "crypto-winter")):
-                            if isinstance(eid, str) and len(eid) == 32 and eid.isalpha():
-                                found.add(eid)
-                except Exception:
+
+def _matches_chat2local(info: object) -> bool:
+    if not isinstance(info, dict):
+        return False
+    manifest = info.get("manifest") or {}
+    blob = " ".join(str(x).lower() for x in (manifest.get("name"), manifest.get("short_name"), info.get("path")))
+    return any(marker in blob for marker in NAME_MARKERS)
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _profile_dirs(root: Path) -> list[Path]:
+    """Profiles are sub-folders (Default, Profile 1, ...); Opera keeps its profile in the root itself."""
+    dirs = [root] if (root / "Preferences").exists() or (root / "Secure Preferences").exists() else []
+    try:
+        dirs += [p for p in root.iterdir() if p.is_dir() and p.name not in ("System Profile", "Guest Profile")]
+    except OSError:
+        pass
+    return dirs
+
+
+def discover_installed_chromium_ext_ids(roots: list[Path] | None = None) -> list[str]:
+    """Return every Chromium extension ID named Chat2Local across all browsers and profiles.
+
+    Sources, in order of reliability: (1) the per-profile Preferences / Secure Preferences
+    `extensions.settings` table (covers store, unpacked and policy installs); (2) the on-disk
+    `Extensions/<id>/<version>/manifest.json` (covers store installs whose manifest is not cached in Preferences).
+    Store IDs differ from the dev (`key`-derived) ID, so all of them are allow-listed together.
+    """
+    found: set[str] = {FIXED_UNPACKED_EXT_ID, *KNOWN_STORE_EXT_IDS}
+    found.update(e.strip() for e in os.environ.get("CHAT2LOCAL_EXT_IDS", "").replace(";", ",").split(",") if e.strip())
+    for root in (default_chromium_roots() if roots is None else roots):
+        for profile in _profile_dirs(Path(root)):
+            for fname in ("Secure Preferences", "Preferences"):
+                settings = (_read_json(profile / fname).get("extensions") or {}).get("settings") or {}
+                for eid, info in settings.items():
+                    if is_chromium_ext_id(eid) and _matches_chat2local(info):
+                        found.add(eid)
+            ext_dir = profile / "Extensions"
+            if not ext_dir.is_dir():
+                continue
+            for eid_dir in ext_dir.iterdir():
+                if not (is_chromium_ext_id(eid_dir.name) and eid_dir.is_dir()):
                     continue
-    return sorted(found)
+                for manifest_path in eid_dir.glob("*/manifest.json"):
+                    manifest = _read_json(manifest_path)
+                    if _matches_chat2local({"manifest": manifest}):
+                        found.add(eid_dir.name)
+                        break
+    return sorted(e for e in found if is_chromium_ext_id(e))
 
 
 def copy_runtime_files(home_dir: Path) -> Path:
@@ -169,6 +213,7 @@ def register_native_hosts(chromium_json: Path, firefox_json: Path) -> list[str]:
                 ("Chrome", home / ".config/google-chrome/NativeMessagingHosts", chromium_json),
                 ("Edge", home / ".config/microsoft-edge/NativeMessagingHosts", chromium_json),
                 ("Chromium", home / ".config/chromium/NativeMessagingHosts", chromium_json),
+                ("Brave", home / ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts", chromium_json),
                 ("Firefox", home / ".mozilla/native-messaging-hosts", firefox_json),
             ]
         for label, folder, src_json in targets:
@@ -211,9 +256,13 @@ def main() -> int:
     parser.add_argument("--cloud-url", default=DEFAULT_CLOUD_URL, help="授权校验服务地址")
     parser.add_argument("--home", default=str(DEFAULT_HOME_DIR), help="配置目录")
     parser.add_argument("--extra-id", action="append", default=[], help="额外授权的扩展 ID")
+    parser.add_argument("--list-ids", action="store_true", help="只列出将被授权的 Chromium 扩展 ID 后退出")
     parser.add_argument("--no-gui", action="store_true", help="跳过弹窗选文件夹")
     parser.add_argument("--no-autostart", action="store_true", help="不添加开机静默自启")
     args = parser.parse_args()
+    if args.list_ids:
+        print("\n".join(sorted(set(discover_installed_chromium_ext_ids()) | {e.strip() for e in args.extra_id if e.strip()})))
+        return 0
 
     home_dir = Path(args.home).expanduser().resolve()
     home_dir.mkdir(parents=True, exist_ok=True)
@@ -246,6 +295,8 @@ def main() -> int:
     print(f"  运行目录: {bin_dir}")
     print(f"  锁定工作区: {workspace}")
     print(f"  已注册自动唤醒浏览器: {', '.join(browsers) if browsers else '无'}")
+    print(f"  已授权扩展 ID (Chromium): {', '.join(sorted(set(discover_installed_chromium_ext_ids()) | {e.strip() for e in args.extra_id if e.strip()}))}")
+    print("  ℹ 若之后才从商店安装扩展，请再双击运行一次本安装脚本以授权新的扩展 ID。")
     print(f"  开机无黑框自启: {'已开启' if autostart_ok else '未启用'}")
     if status.get("ok"):
         print(f"  后台服务状态: 运行中 (http://127.0.0.1:{status['port']} 🟢)")

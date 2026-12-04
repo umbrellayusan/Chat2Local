@@ -4,7 +4,7 @@
 
 ### 1. Download and load the extension
 
-Get `Chat2Local-AllInOne-v1.1.0.zip` from [GitHub Releases](https://github.com/umbrellayusan/Chat2Local/releases) and extract it. In Chrome, Edge, or Brave on supported systems, enable developer mode and load the unpacked `extension/` folder. For persistent Firefox use, install the signed add-on when available. The unpacked Chromium manifest has a fixed ID and the Firefox build uses `chat2local@crypto-winter.xyz`.
+Download [Chat2Local-AllInOne-v1.1.0.zip](https://github.com/umbrellayusan/Chat2Local/releases/latest/download/Chat2Local-AllInOne-v1.1.0.zip) and extract it. In Chrome, Edge, or Brave, enable developer mode and load the unpacked extension/ directory. The Chromium build keeps its fixed extension ID. The installer can also discover Chat2Local IDs already loaded in supported browsers. The popup and in-page panel support English, Simplified Chinese, Japanese, and Korean. The direct-install ZIP targets Chromium browsers. Persistent installation in standard Firefox requires a Mozilla-signed build.
 
 ### 2. Run the one-click installer and choose a project folder
 

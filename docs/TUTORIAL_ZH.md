@@ -4,7 +4,7 @@
 
 ### 1. 下载并加载扩展
 
-从 [GitHub Releases](https://github.com/umbrellayusan/Chat2Local/releases) 获取 `Chat2Local-AllInOne-v1.1.0.zip` 并解压。在支持的 Chrome、Edge 或 Brave 中开启开发者模式，加载解压目录中的 `extension/`。Firefox 长期使用需安装发布后可用的签名扩展。Chromium 解压扩展使用固定 ID，Firefox 构建 ID 为 `chat2local@crypto-winter.xyz`。
+下载 [Chat2Local-AllInOne-v1.1.0.zip](https://github.com/umbrellayusan/Chat2Local/releases/latest/download/Chat2Local-AllInOne-v1.1.0.zip) 并解压。在 Chrome、Edge 或 Brave 中开启开发者模式，加载解压后的 extension/ 目录。Chromium 解压版保留固定 ID，安装器也会查找受支持浏览器中已加载的 Chat2Local ID。弹出窗口和网页侧栏支持英文、简体中文、日文和韩文。此直装包适用于 Chromium 系浏览器。常规 Firefox 的永久安装需要 Mozilla 签名的版本。
 
 ### 2. 一键安装并选文件夹
 

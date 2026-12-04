@@ -1,5 +1,6 @@
 """Build GitHub Release & Store zip archives for Chat2Local v1.1.0."""
 
+import argparse
 import json
 from pathlib import Path
 import zipfile
@@ -9,7 +10,6 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 STORE = ROOT / "store_assets"
 DIST.mkdir(parents=True, exist_ok=True)
-STORE.mkdir(parents=True, exist_ok=True)
 
 
 def zip_dir(src_dir: Path, out_zip: Path, include_files: list[str] | None = None, manifest_transform=None):
@@ -32,7 +32,10 @@ def zip_dir(src_dir: Path, out_zip: Path, include_files: list[str] | None = None
                     zf.write(p, arcname=rel)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--direct-only", action="store_true", help="Build only the three GitHub download ZIPs")
+    args = parser.parse_args(argv)
     # 1. All-in-One zip for website & GitHub users (unzip -> load extension/ -> double-click 1-click installer)
     aio_zip = DIST / f"Chat2Local-AllInOne-v{VERSION}.zip"
     with zipfile.ZipFile(aio_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -79,6 +82,12 @@ def main():
         ],
     )
 
+    for archive in (aio_zip, ext_zip, srv_zip):
+        print(f"BUILT: {archive.relative_to(ROOT)} ({archive.stat().st_size:,} bytes)")
+    if args.direct_only:
+        return
+
+    STORE.mkdir(parents=True, exist_ok=True)
     # 3. Chrome Web Store / Edge Add-ons zip (strip unpacked "key" field as required by stores)
     store_zip = STORE / f"Chat2Local-v{VERSION}-Store.zip"
     zip_dir(ROOT / "extension", store_zip, manifest_transform=lambda d: {k: v for k, v in d.items() if k != "key"})
@@ -90,7 +99,8 @@ def main():
         out["browser_specific_settings"] = {
             "gecko": {
                 "id": "chat2local@crypto-winter.xyz",
-                "strict_min_version": "109.0",
+                "strict_min_version": "142.0",
+                "data_collection_permissions": {"required": ["none"]},
             }
         }
         return out
@@ -98,7 +108,7 @@ def main():
     ff_zip = STORE / f"Chat2Local-v{VERSION}-Firefox.zip"
     zip_dir(ROOT / "extension", ff_zip, manifest_transform=to_firefox)
 
-    for z in (aio_zip, ext_zip, srv_zip, store_zip, ff_zip):
+    for z in (store_zip, ff_zip):
         print(f"BUILT: {z.relative_to(ROOT)} ({z.stat().st_size:,} bytes)")
 
 
