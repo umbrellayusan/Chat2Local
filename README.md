@@ -63,10 +63,10 @@ Instant on-chain checkout via **[crypto-winter.xyz/portal/](https://crypto-winte
 | Plan | Price | Best For |
 | :--- | :--- | :--- |
 | **Free Trial** | **$0** | **3 days or 50 auto-runs** — ship a real feature first |
-| **Weekly Pass (7 Days)** | **$1.99 USDC** | Emergency sprint when IDE/CLI quota hits cooldown |
-| **Monthly Pro (30 Days)** | **$4.99 USDC** | Everyday full-stack, indie & Web3 builders |
-| **Annual Pro (365 Days)** | **$19.99 USDC** *(Early Bird)* | Power users saving over 65% vs monthly |
-| **Founder v1.x Pass** *(Limited 100)* | **$39.99 USDC** | All v1.x releases + 12+ months selector maintenance |
+| **Weekly Pass (7 Days)** | **$3.99 USDC** | Emergency sprint when Antigravity / Cursor / Claude Code quota hits cooldown |
+| **Monthly Pro (30 Days)** | **$9.90 USDC** | Unlimited Reverse MCP (IDE → Web AI File-Sink) + 4 platforms + 12 refs (pays for itself in 2 days) |
+| **Annual Pro (365 Days)** *(Most Popular)* | **$59.00 USDC** *(~$4.92/mo)* | Save 50% vs monthly · **$17.70 USDC** per referral at 30% partner tier |
+| **Founder v1.x Pass** *(Early-Bird · list $99)* | **$69.00 USDC** | Lifetime all v1.x releases + Reverse MCP upgrades · **$20.70 USDC** per referral |
 
 **30% Base USDC Affiliate Program**: Grab your personal referral link in **[crypto-winter.xyz/portal/](https://crypto-winter.xyz/portal/?utm_source=github&utm_medium=affiliate)** and earn **30% Base USDC** on every referred Pro purchase — open to developers, technical bloggers, and YouTube/X creators.
 

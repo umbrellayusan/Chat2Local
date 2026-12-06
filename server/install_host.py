@@ -27,6 +27,7 @@ from bridge_server import (
     pick_directory_dialog,
     save_home_config,
 )
+from ide_autoconfig import configure_detected_ides
 from native_host import HOST_NAME, ensure_server_running
 
 FIXED_UNPACKED_EXT_ID = "hcphoijmjncfokocfcfgaoijbkneffgm"
@@ -133,7 +134,7 @@ def discover_installed_chromium_ext_ids(roots: list[Path] | None = None) -> list
 def copy_runtime_files(home_dir: Path) -> Path:
     bin_dir = home_dir / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    for fname in ("bridge_server.py", "native_host.py"):
+    for fname in ("bridge_server.py", "ide_autoconfig.py", "native_host.py", "mcp_queue.py", "mcp_stdio.py"):
         src = SERVER_DIR / fname
         if src.exists():
             shutil.copy2(src, bin_dir / fname)
@@ -259,6 +260,7 @@ def main() -> int:
     parser.add_argument("--list-ids", action="store_true", help="只列出将被授权的 Chromium 扩展 ID 后退出")
     parser.add_argument("--no-gui", action="store_true", help="跳过弹窗选文件夹")
     parser.add_argument("--no-autostart", action="store_true", help="不添加开机静默自启")
+    parser.add_argument("--skip-ide-config", action="store_true", help="跳过自动配置 Antigravity / Cursor / Claude Code MCP")
     args = parser.parse_args()
     if args.list_ids:
         print("\n".join(sorted(set(discover_installed_chromium_ext_ids()) | {e.strip() for e in args.extra_id if e.strip()})))
@@ -290,6 +292,7 @@ def main() -> int:
 
     # Start or restart the daemon from the installed runtime copy
     status = ensure_server_running(home_dir=home_dir, force_restart=True)
+    ide_res = None if args.skip_ide_config else configure_detected_ides(home_dir, bin_dir)
     print("=" * 64)
     print(f"[Chat2Local v{BRIDGE_VERSION} 一键自动连接安装完成]")
     print(f"  运行目录: {bin_dir}")
@@ -298,6 +301,11 @@ def main() -> int:
     print(f"  已授权扩展 ID (Chromium): {', '.join(sorted(set(discover_installed_chromium_ext_ids()) | {e.strip() for e in args.extra_id if e.strip()}))}")
     print("  ℹ 若之后才从商店安装扩展，请再双击运行一次本安装脚本以授权新的扩展 ID。")
     print(f"  开机无黑框自启: {'已开启' if autostart_ok else '未启用'}")
+    if ide_res and ide_res.get("configured"):
+        labels = ", ".join(x["label"] for x in ide_res["configured"])
+        print(f"  已自动接入本机 IDE MCP: {labels} ⚡")
+        for x in ide_res["configured"]:
+            print(f"    - {x['label']}: {x['reload_hint_zh']}")
     if status.get("ok"):
         print(f"  后台服务状态: 运行中 (http://127.0.0.1:{status['port']} 🟢)")
         print("  ✅ 现在直接打开 Gemini / ChatGPT / Claude / DeepSeek 即可自动连接！")

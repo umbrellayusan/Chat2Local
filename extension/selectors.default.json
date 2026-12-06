@@ -26,6 +26,12 @@
         "button[aria-label*=\"发送\"]",
         "button.send-button"
       ],
+      "assistant_message_selectors": [
+        "model-response .markdown",
+        "model-response message-content",
+        "model-response",
+        ".model-response-text"
+      ],
       "input_mode": "contenteditable"
     },
     "chatgpt": {
@@ -54,6 +60,11 @@
         "button[aria-label*=\"Send prompt\" i]",
         "button[aria-label*=\"发送\"]"
       ],
+      "assistant_message_selectors": [
+        "[data-message-author-role=\"assistant\"] .markdown",
+        "[data-message-author-role=\"assistant\"]",
+        "article[data-testid^=\"conversation-turn-\"] .markdown"
+      ],
       "input_mode": "auto"
     },
     "claude": {
@@ -78,6 +89,12 @@
       "send_selectors": [
         "button[aria-label*=\"Send\" i]",
         "button[aria-label*=\"发送\"]"
+      ],
+      "assistant_message_selectors": [
+        "[data-testid=\"assistant-message\"]",
+        ".font-claude-response",
+        ".font-claude-message",
+        "[data-is-streaming]"
       ],
       "input_mode": "contenteditable"
     },
@@ -104,6 +121,11 @@
         "div[role=\"button\"][aria-disabled=\"false\"] svg",
         "button[aria-label*=\"Send\" i]",
         "button[aria-label*=\"发送\"]"
+      ],
+      "assistant_message_selectors": [
+        ".ds-markdown",
+        "[class*=\"assistant\"] .markdown-body",
+        ".fbb737a4"
       ],
       "input_mode": "textarea"
     }

@@ -36,6 +36,9 @@ h1{font-size:18px;line-height:1.25;margin:6px 0 3px;font-weight:700}
 .chips{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .chip{font:inherit;font-weight:600;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:9px;padding:8px;cursor:pointer}
 .chip:hover{border-color:var(--acc);color:var(--acc)}
+.mcp-box{margin-top:11px;padding-top:10px;border-top:1px solid var(--line)}
+.mcp-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.mcp-head strong{display:block;font-size:12px}
 .lic{border:1px solid var(--line);border-radius:12px;padding:9px 12px;margin-bottom:10px;color:var(--mut)}
 .lic summary{cursor:pointer;font-size:12px}
 .lic .row{display:flex;gap:6px;margin:9px 0 6px}

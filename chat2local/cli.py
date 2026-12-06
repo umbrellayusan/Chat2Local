@@ -36,11 +36,14 @@ def parse_args(argv):
     start = commands.add_parser("start", help="Run the bridge in the foreground.")
     install = commands.add_parser("install", help="Register browser Native Messaging and start the local bridge.")
     status = commands.add_parser("status", help="Check the authenticated loopback health endpoint.")
+    mcp = commands.add_parser("mcp", help="Run the stateless MCP stdio server for Antigravity, Cursor, or Claude Code.")
+    mcp_cfg = commands.add_parser("mcp-config", help="Print ready-to-paste mcpServers JSON for your IDE.")
+    setup_ide = commands.add_parser("setup-ide", help="Auto-detect and configure Antigravity, Cursor, and Claude Code for Chat2Local MCP.")
     for command in (start, install):
         command.add_argument("--root", type=project_directory, help="Existing project directory.")
-    for command in (start, install, status):
+    for command in (start, install, status, mcp):
         command.add_argument("--port", type=port_number, default=DEFAULT_PORT)
-    for command in (start, status):
+    for command in (start, status, mcp, mcp_cfg, setup_ide):
         command.add_argument("--home", type=Path, default=DEFAULT_HOME, help="Bridge state and configuration directory.")
     start.add_argument("--yolo", action="store_true", help="Allow the bridge to execute without terminal confirmation.")
     install.add_argument("--no-autostart", action="store_true", help="Skip Windows sign-in autostart.")
@@ -71,6 +74,20 @@ def run_host(args):
         command = [installation_python(), str(runtime_script("install_host.py"))]
         if args.no_autostart:
             command.append("--no-autostart")
+    elif args.command == "mcp":
+        command = [sys.executable, str(runtime_script("mcp_stdio.py")), "--home", str(args.home), "--port", str(args.port)]
+        return subprocess.run(command, check=False).returncode
+    elif args.command == "mcp-config":
+        command = [sys.executable, str(runtime_script("mcp_stdio.py")), "--home", str(args.home), "--print-config"]
+        return subprocess.run(command, check=False).returncode
+    elif args.command == "setup-ide":
+        script_dir = runtime_script("ide_autoconfig.py").parent
+        code = (
+            f"import json, sys; from pathlib import Path; sys.path.insert(0, {str(script_dir)!r}); "
+            f"from ide_autoconfig import configure_detected_ides; "
+            f"print(json.dumps(configure_detected_ides(Path({str(args.home)!r}), Path({str(script_dir)!r})), ensure_ascii=False, indent=2))"
+        )
+        return subprocess.run([sys.executable, "-c", code], check=False).returncode
     else:
         command = [sys.executable, str(runtime_script("bridge_server.py")), "--home", str(args.home), "--quiet"]
         if args.yolo:

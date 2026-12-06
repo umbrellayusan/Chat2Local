@@ -9,21 +9,48 @@ import secrets
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+
+_THIS_DIR = str(Path(__file__).resolve().parent)
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
+
+try:
+    from .ide_autoconfig import configure_detected_ides, detect_installed_ides
+    from .mcp_queue import (
+        MCP_PRO_MAX_REFS,
+        MCP_TRIAL_MAX_REFS,
+        MCP_TRIAL_MAX_RUNS,
+        McpTaskQueue,
+        PORTAL_PRO_URL,
+        SENSITIVE_PATTERNS,
+        normalize_allowlist,
+    )
+except ImportError:
+    from ide_autoconfig import configure_detected_ides, detect_installed_ides
+    from mcp_queue import (
+        MCP_PRO_MAX_REFS,
+        MCP_TRIAL_MAX_REFS,
+        MCP_TRIAL_MAX_RUNS,
+        McpTaskQueue,
+        PORTAL_PRO_URL,
+        SENSITIVE_PATTERNS,
+        normalize_allowlist,
+    )
 
 IGNORE_DIRS = {
     "node_modules", ".git", ".next", "dist", "target",
     ".bridge_backup", "__pycache__", ".venv", "venv", "release"
 }
-BLOCKED_PATTERNS = (
-    ".env", ".pem", ".key", "id_rsa", "mnemonic",
-    "private_key", ".bridge_token", ".bridge_state"
-)
+BLOCKED_PATTERNS = SENSITIVE_PATTERNS
 TRIAL_DAYS = 3
 TRIAL_MAX_RUNS = 50
+LICENSE_REVERIFY_TTL_SECONDS = 86400
 DEFAULT_CLOUD_URL = "https://crypto-winter.xyz"
 BRIDGE_VERSION = "1.1.0"
 DEFAULT_HOME_DIR = Path.home() / ".chat2local"
@@ -319,6 +346,8 @@ class BridgeState:
             "device_id": "",
             "trial_started_at": now,
             "trial_runs_used": 0,
+            "mcp_trial_runs_used": 0,
+            "mcp_write_allowlist": [],
             "license_key": "",
             "license_plan": "",
             "license_expires_at": 0,
@@ -450,6 +479,214 @@ class BridgeState:
                 self.data["selectors"] = body["selectors"]
             self._save()
             return True, {"root": str(self.root), "license": self.license_summary()}
+
+    def get_write_allowlist(self) -> list[str]:
+        with self.lock:
+            raw = self.data.get("mcp_write_allowlist")
+            if raw:
+                return normalize_allowlist(raw)
+        try:
+            if self.state_file.parent.name == ".chat2local":
+                cfg = load_home_config(self.state_file.parent)
+                return normalize_allowlist(cfg.get("mcp_write_allowlist"))
+        except Exception:
+            pass
+        return []
+
+    def set_write_allowlist(self, raw_paths) -> list[str]:
+        cleaned = normalize_allowlist(raw_paths)
+        with self.lock:
+            self.data["mcp_write_allowlist"] = cleaned
+            self._save()
+        try:
+            if self.state_file.parent.name == ".chat2local":
+                save_home_config(self.state_file.parent, {"mcp_write_allowlist": cleaned})
+        except Exception:
+            pass
+        return cleaned
+
+    def maybe_refresh_license(self, force: bool = False) -> None:
+        """Silently re-verify cached Pro license once per 24h using minimal {license_key, device_id}."""
+        now = int(time.time())
+        with self.lock:
+            key = str(self.data.get("license_key") or "").strip()
+            expires_at = int(self.data.get("license_expires_at") or 0)
+            last_checked = int(self.data.get("license_last_verified_at") or 0)
+            device_id = str(self.data.get("device_id") or "")
+            base_url = self.cloud_url
+        if not key or expires_at <= now:
+            return
+        if not force and last_checked > 0 and (now - last_checked) < LICENSE_REVERIFY_TTL_SECONDS:
+            return
+        endpoint = f"{base_url}/api/bridge/verify"
+        payload = json.dumps({"license_key": key, "device_id": device_id}).encode("utf-8")
+        req = urllib.request.Request(
+            endpoint,
+            data=payload,
+            headers={"Content-Type": "application/json", "User-Agent": f"Chat2Local/{BRIDGE_VERSION}"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                err_body = json.loads(exc.read().decode("utf-8"))
+            except Exception:
+                err_body = {}
+            reason = str(err_body.get("reason") or "")
+            if exc.code == 403 and reason in ("revoked", "expired", "device_mismatch", "not_found"):
+                with self.lock:
+                    self.data["license_expires_at"] = 0
+                    self.data["license_last_verified_at"] = now
+                    self._save()
+            return
+        except Exception:
+            # Offline or transient network error: keep cached TTL validity gracefully
+            return
+
+        with self.lock:
+            self.data["license_last_verified_at"] = now
+            if bool(body.get("ok") or body.get("valid")):
+                self.data["license_plan"] = body.get("plan") or body.get("plan_id") or self.data.get("license_plan") or "pro"
+                if body.get("expires_at"):
+                    self.data["license_expires_at"] = int(body["expires_at"])
+                if isinstance(body.get("selectors"), dict) and body["selectors"].get("platforms"):
+                    self.data["selectors"] = body["selectors"]
+            else:
+                self.data["license_expires_at"] = 0
+            self._save()
+
+    def mcp_entitlement_summary(self) -> dict:
+        with self.lock:
+            base = self.license_summary()
+            tier = base["tier"]
+            mcp_used = int(self.data.get("mcp_trial_runs_used") or 0)
+        if tier == "pro":
+            return {
+                **base,
+                "mcp_allowed": True,
+                "mcp_trial_runs_left": 0,
+                "mcp_trial_max_runs": MCP_TRIAL_MAX_RUNS,
+                "mcp_max_refs": MCP_PRO_MAX_REFS,
+                "mcp_platforms": ["auto", "gemini", "chatgpt", "claude", "deepseek"],
+                "mcp_auto_retry": True,
+            }
+        if tier == "trial":
+            mcp_left = max(0, min(MCP_TRIAL_MAX_RUNS - mcp_used, int(base.get("trial_runs_left") or 0)))
+            return {
+                **base,
+                "mcp_allowed": mcp_left > 0,
+                "mcp_trial_runs_left": mcp_left,
+                "mcp_trial_max_runs": MCP_TRIAL_MAX_RUNS,
+                "mcp_max_refs": MCP_TRIAL_MAX_REFS,
+                "mcp_platforms": ["auto", "gemini"],
+                "mcp_auto_retry": False,
+            }
+        return {
+            **base,
+            "mcp_allowed": False,
+            "mcp_trial_runs_left": 0,
+            "mcp_trial_max_runs": MCP_TRIAL_MAX_RUNS,
+            "mcp_max_refs": 0,
+            "mcp_platforms": [],
+            "mcp_auto_retry": False,
+        }
+
+    def check_mcp_entitlement(
+        self,
+        platform: str,
+        ref_count: int,
+        consume_trial: bool = False,
+    ) -> tuple[bool, str, dict]:
+        self.maybe_refresh_license(force=False)
+        with self.lock:
+            base = self.license_summary()
+            tier = base["tier"]
+            if tier == "pro":
+                if ref_count > MCP_PRO_MAX_REFS:
+                    return (
+                        False,
+                        f"单次最多注入 {MCP_PRO_MAX_REFS} 个参考文件（当前 {ref_count} 个），请精简 ref_paths。",
+                        self._mcp_summary_unlocked(base),
+                    )
+                return True, "", self._mcp_summary_unlocked(base)
+            if tier == "trial":
+                mcp_used = int(self.data.get("mcp_trial_runs_used") or 0)
+                mcp_left = max(0, min(MCP_TRIAL_MAX_RUNS - mcp_used, int(base.get("trial_runs_left") or 0)))
+                if mcp_left <= 0:
+                    return (
+                        False,
+                        f"试用版 {MCP_TRIAL_MAX_RUNS} 次反向 MCP 体验已用完。原 Gemini 手动模式仍可免费使用；解锁无限次 IDE→网页端反向委派与 4 平台路由请升级 Pro：{PORTAL_PRO_URL}",
+                        self._mcp_summary_unlocked(base),
+                    )
+                if platform not in ("auto", "gemini"):
+                    return (
+                        False,
+                        f"试用版反向 MCP 仅支持 Gemini 网页端；解锁 ChatGPT / Claude / DeepSeek 多平台路由请升级 Pro：{PORTAL_PRO_URL}",
+                        self._mcp_summary_unlocked(base),
+                    )
+                if ref_count > MCP_TRIAL_MAX_REFS:
+                    return (
+                        False,
+                        f"试用版单次反向 MCP 最多注入 {MCP_TRIAL_MAX_REFS} 个参考文件；升级 Pro 可注入最多 {MCP_PRO_MAX_REFS} 个：{PORTAL_PRO_URL}",
+                        self._mcp_summary_unlocked(base),
+                    )
+                if consume_trial:
+                    self.data["mcp_trial_runs_used"] = mcp_used + 1
+                    self.data["trial_runs_used"] = int(self.data.get("trial_runs_used") or 0) + 1
+                    self._save()
+                    base = self.license_summary()
+                return True, "", self._mcp_summary_unlocked(base)
+            return (
+                False,
+                f"IDE → 网页端反向 MCP 委派为 Chat2Local Pro 功能（免费版可继续使用原有 Gemini 手动模式）。前往激活 Pro 或 30% 返佣购卡：{PORTAL_PRO_URL}",
+                self._mcp_summary_unlocked(base),
+            )
+
+    def _mcp_summary_unlocked(self, base: dict) -> dict:
+        tier = base["tier"]
+        mcp_used = int(self.data.get("mcp_trial_runs_used") or 0)
+        if tier == "pro":
+            return {
+                **base,
+                "mcp_allowed": True,
+                "mcp_trial_runs_left": 0,
+                "mcp_trial_max_runs": MCP_TRIAL_MAX_RUNS,
+                "mcp_max_refs": MCP_PRO_MAX_REFS,
+                "mcp_platforms": ["auto", "gemini", "chatgpt", "claude", "deepseek"],
+                "mcp_auto_retry": True,
+            }
+        if tier == "trial":
+            mcp_left = max(0, min(MCP_TRIAL_MAX_RUNS - mcp_used, int(base.get("trial_runs_left") or 0)))
+            return {
+                **base,
+                "mcp_allowed": mcp_left > 0,
+                "mcp_trial_runs_left": mcp_left,
+                "mcp_trial_max_runs": MCP_TRIAL_MAX_RUNS,
+                "mcp_max_refs": MCP_TRIAL_MAX_REFS,
+                "mcp_platforms": ["auto", "gemini"],
+                "mcp_auto_retry": False,
+            }
+        return {
+            **base,
+            "mcp_allowed": False,
+            "mcp_trial_runs_left": 0,
+            "mcp_trial_max_runs": MCP_TRIAL_MAX_RUNS,
+            "mcp_max_refs": 0,
+            "mcp_platforms": [],
+            "mcp_auto_retry": False,
+        }
+
+    def refund_mcp_trial(self) -> None:
+        with self.lock:
+            mcp_used = int(self.data.get("mcp_trial_runs_used") or 0)
+            runs_used = int(self.data.get("trial_runs_used") or 0)
+            if mcp_used > 0:
+                self.data["mcp_trial_runs_used"] = mcp_used - 1
+            if runs_used > 0:
+                self.data["trial_runs_used"] = runs_used - 1
+            self._save()
 
     def get_selectors(self) -> dict:
         with self.lock:
@@ -721,7 +958,7 @@ class BridgeHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
+def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool, mcp_queue: McpTaskQueue | None = None):
     class BridgeHandler(BaseHTTPRequestHandler):
         def _send_json(self, code: int, payload: dict):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -750,7 +987,22 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
         def do_GET(self):
             if not self._check_auth():
                 return
-            if self.path == "/health":
+            parsed = urllib.parse.urlsplit(self.path)
+            route = parsed.path
+            qs = urllib.parse.parse_qs(parsed.query)
+
+            if route == "/health":
+                mcp_info = None
+                if mcp_queue is not None:
+                    snap = mcp_queue.status_snapshot()
+                    mcp_info = {
+                        "enabled": True,
+                        "online_platforms": snap["online_platforms"],
+                        "workers": len(snap["workers"]),
+                        "queued": snap["queued"],
+                        "running": snap["running"],
+                        "write_allowlist": snap["write_allowlist"],
+                    }
                 self._send_json(
                     200,
                     {
@@ -759,15 +1011,32 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
                         "root": str(state.root),
                         "yolo": yolo,
                         "active_job_id": jobs.active_job_id(),
-                        "license": state.license_summary(),
+                        "license": state.mcp_entitlement_summary(),
+                        "mcp": mcp_info,
                     },
                 )
                 return
-            if self.path == "/selectors":
+            if route == "/selectors":
                 self._send_json(200, {"ok": True, "selectors": state.get_selectors()})
                 return
-            if self.path.startswith("/jobs/"):
-                job_id = self.path[len("/jobs/"):].split("?", 1)[0].strip("/")
+            if route == "/mcp/status" and mcp_queue is not None:
+                snap = mcp_queue.status_snapshot()
+                snap["detected_ides"] = detect_installed_ides()
+                self._send_json(200, snap)
+                return
+            if route.startswith("/mcp/tasks/") and mcp_queue is not None:
+                task_id = route[len("/mcp/tasks/"):].strip("/")
+                wait_sec = 0.0
+                if "wait" in qs and qs["wait"]:
+                    try:
+                        wait_sec = float(qs["wait"][0])
+                    except ValueError:
+                        wait_sec = 0.0
+                _, code, data = mcp_queue.wait_task(task_id, wait_seconds=wait_sec)
+                self._send_json(code, data)
+                return
+            if route.startswith("/jobs/"):
+                job_id = route[len("/jobs/"):].strip("/")
                 info = jobs.get_job(job_id)
                 if info is None:
                     self._send_json(404, {"ok": False, "error": "Job not found"})
@@ -782,8 +1051,9 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
             payload = self._read_json()
             if payload is None:
                 return
+            route = urllib.parse.urlsplit(self.path).path
 
-            if self.path == "/license/activate":
+            if route == "/license/activate":
                 ok, result = state.activate_license(
                     str(payload.get("license_key", "")),
                     str(payload.get("cloud_url", "")),
@@ -791,18 +1061,18 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
                 self._send_json(200 if ok else 400, {"ok": ok, **result})
                 return
 
-            if self.path == "/workspace":
+            if route == "/workspace":
                 ok, msg = state.set_workspace(str(payload.get("root", "")))
                 if not ok:
                     self._send_json(403, {"ok": False, "error": msg})
                     return
                 self._send_json(
                     200,
-                    {"ok": True, "root": msg, "yolo": yolo, "license": state.license_summary()},
+                    {"ok": True, "root": msg, "yolo": yolo, "license": state.mcp_entitlement_summary()},
                 )
                 return
 
-            if self.path == "/workspace/pick":
+            if route == "/workspace/pick":
                 chosen = pick_directory_dialog(str(state.root))
                 if not chosen:
                     self._send_json(200, {"ok": False, "cancelled": True, "root": str(state.root)})
@@ -813,25 +1083,98 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
                     return
                 self._send_json(
                     200,
-                    {"ok": True, "root": msg, "yolo": yolo, "license": state.license_summary()},
+                    {"ok": True, "root": msg, "yolo": yolo, "license": state.mcp_entitlement_summary()},
                 )
                 return
 
-            if self.path == "/shutdown":
+            if route == "/mcp/allowlist":
+                allow = state.set_write_allowlist(payload.get("allowlist"))
+                self._send_json(200, {"ok": True, "write_allowlist": allow})
+                return
+
+            if route == "/mcp/setup-ides" and mcp_queue is not None:
+                targets = payload.get("targets") if isinstance(payload.get("targets"), list) else None
+                install_rule = bool(payload.get("install_rule", True))
+                res = configure_detected_ides(
+                    mcp_queue.home_dir,
+                    mcp_queue.base_dir,
+                    targets=targets,
+                    install_rule=install_rule,
+                )
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
+            if route == "/mcp/tasks" and mcp_queue is not None:
+                _, code, data = mcp_queue.submit_task(
+                    instruction=str(payload.get("instruction", "")),
+                    output_path=str(payload.get("output_path", "")),
+                    ref_paths=payload.get("ref_paths") if isinstance(payload.get("ref_paths"), list) else [],
+                    platform=str(payload.get("platform") or "auto"),
+                    overwrite=bool(payload.get("overwrite", True)),
+                )
+                self._send_json(code, data)
+                return
+
+            if route.startswith("/mcp/tasks/") and route.endswith("/cancel") and mcp_queue is not None:
+                task_id = route[len("/mcp/tasks/"):-len("/cancel")].strip("/")
+                _, code, data = mcp_queue.cancel_task(task_id)
+                self._send_json(code, data)
+                return
+
+            if route.startswith("/mcp/tasks/") and route.endswith("/complete") and mcp_queue is not None:
+                task_id = route[len("/mcp/tasks/"):-len("/complete")].strip("/")
+                _, code, data = mcp_queue.complete_task(
+                    task_id,
+                    str(payload.get("worker_id", "")),
+                    str(payload.get("content", "")),
+                )
+                self._send_json(code, data)
+                return
+
+            if route.startswith("/mcp/tasks/") and route.endswith("/fail") and mcp_queue is not None:
+                task_id = route[len("/mcp/tasks/"):-len("/fail")].strip("/")
+                _, code, data = mcp_queue.fail_task(
+                    task_id,
+                    str(payload.get("worker_id", "")),
+                    str(payload.get("error", "")),
+                )
+                self._send_json(code, data)
+                return
+
+            if route == "/mcp/worker/heartbeat" and mcp_queue is not None:
+                res = mcp_queue.register_heartbeat(
+                    str(payload.get("worker_id", "")),
+                    str(payload.get("platform", "gemini")),
+                    str(payload.get("label", "")),
+                    payload.get("busy_task_id"),
+                )
+                self._send_json(200, res)
+                return
+
+            if route == "/mcp/worker/claim" and mcp_queue is not None:
+                res = mcp_queue.claim_next(
+                    str(payload.get("worker_id", "")),
+                    str(payload.get("platform", "gemini")),
+                    str(payload.get("label", "")),
+                )
+                self._send_json(200, res)
+                return
+
+            if route == "/shutdown":
                 self._send_json(200, {"ok": True, "shutting_down": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
 
-            if self.path == "/abort":
+            if route == "/abort":
                 self._send_json(200, jobs.abort(None))
                 return
 
-            if self.path.startswith("/jobs/") and self.path.endswith("/abort"):
-                job_id = self.path[len("/jobs/"):-len("/abort")].strip("/")
+            if route.startswith("/jobs/") and route.endswith("/abort"):
+                job_id = route[len("/jobs/"):-len("/abort")].strip("/")
                 self._send_json(200, jobs.abort(job_id))
                 return
 
-            if self.path in ("/execute", "/execute_async"):
+            if route in ("/execute", "/execute_async"):
                 ops = payload.get("ops", [])
                 if not isinstance(ops, list):
                     self._send_json(400, {"ok": False, "error": "ops 必须是数组"})
@@ -846,7 +1189,7 @@ def make_handler(state: BridgeState, jobs: JobManager, token: str, yolo: bool):
                     )
                     return
 
-                if self.path == "/execute_async":
+                if route == "/execute_async":
                     ok, info = jobs.start_job(ops)
                     self._send_json(202 if ok else 409, {"ok": ok, **info})
                     return
@@ -901,7 +1244,9 @@ def create_server(
     actual_state = state_file or (storage_dir / ".bridge_state.json")
     state = BridgeState(actual_state, root, cloud_url, base_dir)
     jobs = JobManager(state, yolo)
-    httpd = BridgeHTTPServer(("127.0.0.1", port), make_handler(state, jobs, actual_token, yolo))
+    mcp_queue = McpTaskQueue(state, storage_dir, port, base_dir)
+    httpd = BridgeHTTPServer(("127.0.0.1", port), make_handler(state, jobs, actual_token, yolo, mcp_queue))
+    httpd.mcp_queue = mcp_queue
     return httpd, state, actual_token
 
 

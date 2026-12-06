@@ -195,4 +195,54 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     callLocal('/selectors', 'GET', token, undefined, 8000).then(sendResponse);
     return true;
   }
+  if (msg.type === 'MCP_STATUS') {
+    callLocal('/mcp/status', 'GET', token, undefined, 8000).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'MCP_HEARTBEAT') {
+    callLocal('/mcp/worker/heartbeat', 'POST', token, {
+      worker_id: msg.workerId || '',
+      platform: msg.platform || 'gemini',
+      label: msg.label || '',
+      busy_task_id: msg.busyTaskId || null,
+    }, 6000).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'MCP_CLAIM') {
+    callLocal('/mcp/worker/claim', 'POST', token, {
+      worker_id: msg.workerId || '',
+      platform: msg.platform || 'gemini',
+      label: msg.label || '',
+    }, 6000).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'MCP_COMPLETE') {
+    const id = encodeURIComponent(msg.taskId || '');
+    callLocal(`/mcp/tasks/${id}/complete`, 'POST', token, {
+      worker_id: msg.workerId || '',
+      content: msg.content || '',
+    }, 30000).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'MCP_FAIL') {
+    const id = encodeURIComponent(msg.taskId || '');
+    callLocal(`/mcp/tasks/${id}/fail`, 'POST', token, {
+      worker_id: msg.workerId || '',
+      error: msg.error || 'Web AI worker failed',
+    }, 10000).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'MCP_SET_ALLOWLIST') {
+    callLocal('/mcp/allowlist', 'POST', token, {
+      allowlist: msg.allowlist ?? '',
+    }, 8000).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'MCP_SETUP_IDES') {
+    callLocal('/mcp/setup-ides', 'POST', token, {
+      targets: Array.isArray(msg.targets) ? msg.targets : undefined,
+      install_rule: msg.installRule !== false,
+    }, 10000).then(sendResponse);
+    return true;
+  }
 });

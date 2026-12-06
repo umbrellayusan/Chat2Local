@@ -100,6 +100,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
         stop_selectors: ['button[aria-label*="Stop" i]', 'button[aria-label*="停止"]', 'mat-icon[data-mat-icon-name="stop"]'],
         editor_selectors: ['rich-textarea .ql-editor[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]', '.ql-editor[contenteditable="true"]'],
         send_selectors: ['button[aria-label*="Send" i]', 'button[aria-label*="发送"]', 'button.send-button'],
+        assistant_message_selectors: ['model-response .markdown', 'model-response message-content', 'model-response', '.model-response-text'],
       },
       chatgpt: {
         label: 'ChatGPT',
@@ -108,6 +109,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
         stop_selectors: ['button[data-testid="stop-button"]', 'button[aria-label*="Stop" i]', 'button[aria-label*="停止"]'],
         editor_selectors: ['#prompt-textarea', 'div.ProseMirror[contenteditable="true"]', 'textarea[data-id="root"]'],
         send_selectors: ['button[data-testid="send-button"]', 'button[aria-label*="Send prompt" i]', 'button[aria-label*="发送"]'],
+        assistant_message_selectors: ['[data-message-author-role="assistant"] .markdown', '[data-message-author-role="assistant"]', 'article[data-testid^="conversation-turn-"] .markdown'],
       },
       claude: {
         label: 'Claude',
@@ -116,6 +118,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
         stop_selectors: ['button[aria-label*="Stop" i]', 'button[aria-label*="停止"]'],
         editor_selectors: ['div.ProseMirror[contenteditable="true"]', 'fieldset div[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]'],
         send_selectors: ['button[aria-label*="Send" i]', 'button[aria-label*="发送"]'],
+        assistant_message_selectors: ['[data-testid="assistant-message"]', '.font-claude-response', '.font-claude-message', '[data-is-streaming]'],
       },
       deepseek: {
         label: 'DeepSeek',
@@ -124,6 +127,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
         stop_selectors: ['div[role="button"][aria-label*="Stop" i]', 'button[aria-label*="Stop" i]', 'button[aria-label*="停止"]'],
         editor_selectors: ['textarea#chat-input', 'textarea'],
         send_selectors: ['div[role="button"][aria-disabled="false"] svg', 'button[aria-label*="Send" i]', 'button[aria-label*="发送"]'],
+        assistant_message_selectors: ['.ds-markdown', '[class*="assistant"] .markdown-body', '.fbb737a4'],
       },
     },
   };
@@ -170,6 +174,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
       button.primary { background: #238636; border-color: #2ea043; }
       button.accent { background: #1f6feb; border-color: #388bfd; }
       button.danger { background: #b62324; border-color: #f85149; color: #fff; }
+      button.master { width: 100%; padding: 9px 12px; font-size: 12.5px; font-weight: 600; border-radius: 8px; }
       .subbox { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
       .log { background: #0d1117; border: 1px solid #21262d; border-radius: 6px; padding: 6px 8px; color: #8b949e; min-height: 32px; line-height: 1.4; word-break: break-word; }
       .log.err { color: #ff7b72; border-color: #6e2b2b; }
@@ -189,7 +194,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
           <span class="badge" id="platformBadge">...</span>
         </div>
         <div style="display:flex;gap:4px;">
-          <button id="toggleSettings" title="${c2lT('settingsTitle')}">${c2lT('settings')}</button>
+          <button id="toggleSettings" title="${c2lT('settingsTitle')}">${c2lT('advBtn')}</button>
           <button id="toggleFold">${c2lT('fold')}</button>
         </div>
       </div>
@@ -211,11 +216,36 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
           <input id="quickLicenseInput" type="text" placeholder="${c2lT('licPh')}" />
           <button id="quickActivateBtn" class="accent">${c2lT('activate')}</button>
         </div>
-        <div class="row" id="wsRow" style="margin-bottom:6px;">
+        <div class="row" id="wsRow" style="margin-bottom:8px;">
           <div class="meta" id="wsLabel" style="flex:1;">${c2lT('wsWaiting')}</div>
           <button id="pickWsBtn" title="${c2lT('pickWsTitle')}">${c2lT('pickWs')}</button>
         </div>
+        <div class="row" style="margin-bottom:8px;">
+          <button id="masterBtn" class="accent master">${c2lT('masterOff')}</button>
+        </div>
+        <div class="row hidden" id="helperActionRow">
+          <button id="copyReplyBtn" class="hidden" style="flex:1;">${c2lT('copyResult')}</button>
+          <button id="fixJsonBtn" class="accent hidden" style="flex:1;">${c2lT('fixJson')}</button>
+        </div>
+        <div class="subbox hidden" id="mcpRecentBox" style="padding:6px 8px;margin-bottom:8px;">
+          <div class="meta" style="margin-bottom:3px;color:#58a6ff;">${c2lT('mcpRecentTitle')}</div>
+          <div id="mcpRecentList" style="font-size:10px;color:#8b949e;line-height:1.45;">${c2lT('mcpNoWrites')}</div>
+        </div>
         <div class="subbox hidden" id="settingsBox">
+          <div class="row">
+            <button id="copyPromptBtn" class="accent" style="flex:1;" title="${c2lT('promptTitle')}">${c2lT('promptBtn')}</button>
+            <button id="runNowBtn">${c2lT('runNow')}</button>
+            <button id="abortBtn" class="danger hidden">${c2lT('abort')}</button>
+          </div>
+          <div class="row">
+            <button id="autoBtn" style="flex:1;">${c2lT('autoOff')}</button>
+            <button id="mcpWorkerBtn" style="flex:1;" title="${c2lT('mcpWorkerTitle')}">${c2lT('mcpWorkerOff')}</button>
+          </div>
+          <div class="row">
+            <button id="copyMcpCfgBtn" style="flex:1;">${c2lT('mcpCopyCfg')}</button>
+            <span id="stepInfo" style="color:#8b949e;font-size:11px;">0 / ${MAX_AUTO_STEPS}</span>
+            <button id="resetSteps">${c2lT('resetSteps')}</button>
+          </div>
           <div class="meta" style="margin-bottom:4px;">${c2lT('licLabel')}</div>
           <div class="row">
             <input id="licenseInput" type="text" placeholder="C2L-PRO-..." />
@@ -226,24 +256,17 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
             <input id="workspaceInput" type="text" placeholder="C:/path/to/project" />
             <button id="switchWsBtn">${c2lT('switchWs')}</button>
           </div>
+          <div class="meta" style="margin-bottom:4px;">${c2lT('mcpAllowLabel')}</div>
+          <div class="row">
+            <input id="mcpAllowlistInput" type="text" placeholder="${c2lT('mcpAllowPh')}" />
+            <button id="saveAllowlistBtn">${c2lT('mcpAllowSave')}</button>
+          </div>
           <div class="meta" style="margin-bottom:4px;">${c2lT('advToken')}</div>
           <div class="row" style="margin-bottom:0;">
             <input id="tokenInput" type="password" placeholder="${c2lT('tokenPh')}" />
             <button id="saveToken">${c2lT('connect')}</button>
             <button id="restartBtn" title="${c2lT('restartTitle')}">${c2lT('restart')}</button>
           </div>
-        </div>
-        <div class="row">
-          <button id="autoBtn" style="flex:1;">${c2lT('autoOff')}</button>
-          <button id="runNowBtn">${c2lT('runNow')}</button>
-          <button id="abortBtn" class="danger hidden">${c2lT('abort')}</button>
-        </div>
-        <div class="row">
-          <button id="copyPromptBtn" class="accent" style="flex:1;" title="${c2lT('promptTitle')}">${c2lT('promptBtn')}</button>
-          <button id="copyReplyBtn" class="hidden">${c2lT('copyResult')}</button>
-          <button id="fixJsonBtn" class="accent hidden">${c2lT('fixJson')}</button>
-          <span id="stepInfo" style="color:#8b949e;font-size:11px;">0 / ${MAX_AUTO_STEPS}</span>
-          <button id="resetSteps">${c2lT('resetSteps')}</button>
         </div>
         <div class="log" id="logBox">${c2lT('initLog')}</div>
         <div class="footer">
@@ -276,7 +299,36 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
   const stepInfo = $('stepInfo');
   const wsLabel = $('wsLabel');
   const logBox = $('logBox');
+  const masterBtn = $('masterBtn');
+  const helperActionRow = $('helperActionRow');
+  const mcpWorkerBtn = $('mcpWorkerBtn');
+  const copyMcpCfgBtn = $('copyMcpCfgBtn');
+  const mcpRecentBox = $('mcpRecentBox');
+  const mcpRecentList = $('mcpRecentList');
+  const mcpAllowlistInput = $('mcpAllowlistInput');
   let isConnected = false;
+  let mcpWorkerEnabled = false;
+  let mcpBusy = false;
+  let activeMcpTaskId = null;
+  let hasRecentWrites = false;
+  const mcpWorkerId = `tab-${Math.random().toString(36).slice(2, 10)}`;
+
+  function syncHelperRow() {
+    if (!helperActionRow) return;
+    const anyVisible = !copyReplyBtn.classList.contains('hidden') || !fixJsonBtn.classList.contains('hidden');
+    helperActionRow.classList.toggle('hidden', !anyVisible);
+  }
+  function updateMasterUI() {
+    if (!masterBtn) return;
+    if (isRunning) {
+      masterBtn.textContent = c2lT('masterBusy');
+      masterBtn.className = 'danger master';
+      return;
+    }
+    const active = isConnected && (mcpWorkerEnabled || autoMode);
+    masterBtn.textContent = active ? c2lT('masterOn') : c2lT('masterOff');
+    masterBtn.className = active ? 'primary master' : 'accent master';
+  }
 
   function setLog(text, isErr = false) {
     logBox.textContent = text;
@@ -286,11 +338,13 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
     isRunning = running;
     abortBtn.classList.toggle('hidden', !running);
     runNowBtn.textContent = running ? c2lT('running') : c2lT('runNow');
+    updateMasterUI();
   }
   function updateAutoUI() {
     autoBtn.textContent = autoMode ? c2lT('autoOn') : c2lT('autoOff');
     autoBtn.className = autoMode ? 'primary' : '';
     stepInfo.textContent = `${autoSteps} / ${MAX_AUTO_STEPS}`;
+    updateMasterUI();
   }
   function renderServerStatus(data) {
     serverStatus = data;
@@ -316,6 +370,205 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
       wsLabel.textContent = c2lT('wsLabel', shortName);
       wsLabel.title = data.root;
       workspaceInput.value = data.root;
+    }
+    if (data && data.mcp && Array.isArray(data.mcp.write_allowlist) && mcpAllowlistInput) {
+      mcpAllowlistInput.value = data.mcp.write_allowlist.join(', ');
+    }
+  }
+
+  function updateMcpUI() {
+    if (!mcpWorkerBtn) return;
+    mcpWorkerBtn.textContent = mcpWorkerEnabled ? c2lT('mcpWorkerOn') : c2lT('mcpWorkerOff');
+    mcpWorkerBtn.className = mcpWorkerEnabled ? 'primary' : '';
+    mcpRecentBox.classList.toggle('hidden', !(mcpWorkerEnabled && hasRecentWrites));
+    updateMasterUI();
+  }
+
+  function renderMcpRecent(writes) {
+    if (!mcpRecentList) return;
+    hasRecentWrites = Array.isArray(writes) && writes.length > 0;
+    mcpRecentBox.classList.toggle('hidden', !(mcpWorkerEnabled && hasRecentWrites));
+    if (!hasRecentWrites) {
+      mcpRecentList.textContent = c2lT('mcpNoWrites');
+      return;
+    }
+    mcpRecentList.textContent = writes
+      .slice(0, 3)
+      .map((w) => `[${w.at || ''}] ${w.output_path} (${w.bytes || 0} B)`)
+      .join('\n');
+    mcpRecentList.style.whiteSpace = 'pre-line';
+  }
+
+  function getAssistantMessageNodes() {
+    const sels = (activePlatformCfg && activePlatformCfg.assistant_message_selectors) || [
+      'model-response .markdown',
+      '[data-message-author-role="assistant"] .markdown',
+      '[data-testid="assistant-message"]',
+      '.ds-markdown',
+    ];
+    for (const sel of sels) {
+      let found = [];
+      try { found = Array.from(document.querySelectorAll(sel)); } catch {}
+      const visible = found.filter((el) => el && el.offsetParent !== null && !isInsideUserMessage(el));
+      if (visible.length) return visible;
+    }
+    return [];
+  }
+
+  function domToCleanText(node) {
+    if (!node) return '';
+    if (node.nodeType === 3) return node.nodeValue || '';
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'button' || tag === 'svg' || tag === 'mat-icon' || tag === 'style' || tag === 'script') return '';
+    if (node.getAttribute && (node.getAttribute('role') === 'button' || /copy-button|code-block-decoration/i.test(node.className || ''))) return '';
+    if (tag === 'br') return '\n';
+    if (tag === 'hr') return '\n---\n';
+    if (tag === 'pre') {
+      const codeEl = node.querySelector('code');
+      const rawCode = (codeEl ? codeEl.textContent : node.textContent) || '';
+      const langMatch = codeEl && (codeEl.className || '').match(/language-([a-zA-Z0-9_+-]+)/);
+      const lang = langMatch ? langMatch[1] : '';
+      return `\n\`\`\`${lang}\n${rawCode.replace(/\n+$/, '')}\n\`\`\`\n`;
+    }
+    const inner = Array.from(node.childNodes).map(domToCleanText).join('');
+    if (/^h[1-6]$/.test(tag)) return `\n${'#'.repeat(Number(tag[1]))} ${inner.trim()}\n\n`;
+    if (tag === 'li') return `- ${inner.trim()}\n`;
+    if (tag === 'tr') return `${inner.trim()}\n`;
+    if (tag === 'td' || tag === 'th') return `${inner.trim()} | `;
+    if (tag === 'p' || tag === 'blockquote') return `${inner.trim()}\n\n`;
+    if (tag === 'ul' || tag === 'ol' || tag === 'table' || tag === 'div' || tag === 'section' || tag === 'article') {
+      return inner.endsWith('\n') ? `${inner}\n` : `${inner}\n`;
+    }
+    return inner;
+  }
+
+  function extractCleanMessageText(el) {
+    if (!el) return '';
+    const rawVisible = (el.innerText || el.textContent || '').trim();
+    const codeNodes = Array.from(el.querySelectorAll('pre code'));
+    if (codeNodes.length === 1) {
+      const codeText = (codeNodes[0].textContent || '').trim();
+      if (codeText && rawVisible && codeText.length >= rawVisible.length * 0.65) {
+        return codeText;
+      }
+    }
+    const structured = domToCleanText(el)
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    return structured || rawVisible;
+  }
+
+  async function refreshMcpRecentFromLocal() {
+    const st = await sendBg({ type: 'MCP_STATUS', token });
+    if (st && st.ok && st.data) {
+      renderMcpRecent(st.data.recent_writes || []);
+      if (st.data.license) renderServerStatus({ ...(serverStatus || {}), license: st.data.license });
+    }
+  }
+
+  async function executeMcpTask(task) {
+    mcpBusy = true;
+    activeMcpTaskId = task.task_id;
+    const outPath = task.output_path || '';
+    setLog(c2lT('mcpClaimed', outPath));
+    const startedAt = Date.now();
+    try {
+      const beforeNodes = getAssistantMessageNodes();
+      const beforeCount = beforeNodes.length;
+      const beforeText = beforeCount ? extractCleanMessageText(beforeNodes[beforeCount - 1]) : '';
+
+      const sent = await sendReplyToChat(task.prompt || '');
+      if (!sent) {
+        await sendBg({ type: 'MCP_FAIL', token, taskId: task.task_id, workerId: mcpWorkerId, error: '无法定位网页 AI 输入框或发送按钮' });
+        setLog(c2lT('mcpFail', outPath, c2lT('noInputBox')), true);
+        return;
+      }
+
+      // Phase A: wait up to 20s for streaming to start or a new/changed assistant reply to appear
+      let sawActivity = false;
+      const startDeadline = Date.now() + 20000;
+      while (Date.now() < startDeadline) {
+        await new Promise((r) => setTimeout(r, 700));
+        if (isPlatformGenerating()) { sawActivity = true; break; }
+        const curNodes = getAssistantMessageNodes();
+        if (curNodes.length > beforeCount) { sawActivity = true; break; }
+        if (curNodes.length && extractCleanMessageText(curNodes[curNodes.length - 1]) !== beforeText) {
+          sawActivity = true;
+          break;
+        }
+      }
+      if (!sawActivity) {
+        await sendBg({ type: 'MCP_FAIL', token, taskId: task.task_id, workerId: mcpWorkerId, error: '网页 AI 20秒内未开始生成，请确认标签页已登录且未弹窗阻挡' });
+        setLog(c2lT('mcpFail', outPath, 'No response started'), true);
+        return;
+      }
+
+      // Phase B: wait up to 300s for generation to finish & stabilize across 3 consecutive ticks
+      const genDeadline = Date.now() + 300000;
+      let lastObserved = '';
+      let stableCount = 0;
+      let lastBeat = Date.now();
+      while (Date.now() < genDeadline) {
+        await new Promise((r) => setTimeout(r, 900));
+        const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+        if (Date.now() - lastBeat >= 7500) {
+          lastBeat = Date.now();
+          sendBg({
+            type: 'MCP_HEARTBEAT',
+            token,
+            workerId: mcpWorkerId,
+            platform: activePlatformKey || 'gemini',
+            label: (activePlatformCfg && activePlatformCfg.label) || activePlatformKey || 'Gemini',
+            busyTaskId: task.task_id,
+          });
+        }
+        const generating = isPlatformGenerating();
+        const curNodes = getAssistantMessageNodes();
+        const latestText = curNodes.length ? extractCleanMessageText(curNodes[curNodes.length - 1]) : '';
+        if (generating) {
+          stableCount = 0;
+          lastObserved = latestText;
+          setLog(c2lT('mcpGenerating', outPath, elapsedSec));
+          continue;
+        }
+        if (latestText && latestText !== beforeText) {
+          if (latestText === lastObserved) stableCount += 1;
+          else { lastObserved = latestText; stableCount = 1; }
+          if (stableCount >= 3) break;
+        }
+        setLog(c2lT('mcpGenerating', outPath, elapsedSec));
+      }
+
+      if (!lastObserved || lastObserved === beforeText) {
+        await sendBg({ type: 'MCP_FAIL', token, taskId: task.task_id, workerId: mcpWorkerId, error: '生成超时或未提取到完整助手正文' });
+        setLog(c2lT('mcpFail', outPath, 'Empty or timed out'), true);
+        return;
+      }
+
+      // Phase C: post raw reply back to local sandbox File-Sink
+      const doneRes = await sendBg({
+        type: 'MCP_COMPLETE',
+        token,
+        taskId: task.task_id,
+        workerId: mcpWorkerId,
+        content: lastObserved,
+      });
+      if (!doneRes || !doneRes.ok) {
+        const err = (doneRes && doneRes.data && doneRes.data.error) || (doneRes && doneRes.error) || 'write failed';
+        setLog(c2lT('mcpFail', outPath, err), true);
+        return;
+      }
+      const rc = (doneRes.data && doneRes.data.receipt) || {};
+      setLog(c2lT('mcpDone', rc.output_path || outPath, rc.bytes || 0, rc.lines || 0));
+      refreshMcpRecentFromLocal();
+    } catch (err) {
+      await sendBg({ type: 'MCP_FAIL', token, taskId: task.task_id, workerId: mcpWorkerId, error: String(err) });
+      setLog(c2lT('mcpFail', outPath, String(err)), true);
+    } finally {
+      activeMcpTaskId = null;
+      mcpBusy = false;
     }
   }
 
@@ -423,6 +676,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
     dot.classList.add('ok');
     offlineBanner.classList.add('hidden');
     renderServerStatus(res.data);
+    updateMasterUI();
     setLog(res.autoStarted ? c2lT('autoStartedLog') : c2lT('connectedLog', res.data && res.data.yolo ? c2lT('modeYolo') : c2lT('modeSafe')));
     syncSelectorsFromLocal();
     return true;
@@ -524,6 +778,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
   async function sendReplyToChat(replyText) {
     lastReplyText = replyText;
     copyReplyBtn.classList.remove('hidden');
+    syncHelperRow();
     const editor = queryFirstVisible(activePlatformCfg && activePlatformCfg.editor_selectors);
     if (!editor) {
       setLog(c2lT('noInputBox'), true);
@@ -715,10 +970,134 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
     if (!res || !res.ok) { setLog(c2lT('switchFail', (res && res.data && res.data.error) || (res && res.error) || c2lT('badPath')), true); return; }
     renderServerStatus(res.data); setLog(c2lT('wsSwitched'));
   };
+  masterBtn.onclick = async () => {
+    if (isRunning) {
+      abortBtn.onclick();
+      return;
+    }
+    const active = isConnected && (mcpWorkerEnabled || autoMode);
+    if (active) {
+      mcpWorkerEnabled = false;
+      autoMode = false;
+      persistMcpWorkerPref(false);
+      chrome.storage.local.set({ c2lAuto: false });
+      updateAutoUI();
+      updateMcpUI();
+      setLog(c2lT('masterPaused'));
+      return;
+    }
+    masterBtn.disabled = true;
+    setLog(c2lT('masterStarting'));
+    try {
+      const ok = isConnected || (await pingServer(true, false));
+      if (!ok) return;
+      const tier = (serverStatus && serverStatus.license && serverStatus.license.tier) || 'free';
+      const label = (activePlatformCfg && activePlatformCfg.label) || activePlatformKey || 'Gemini';
+      if (tier === 'free') {
+        setLog(c2lT('masterFreeReady'));
+        return;
+      }
+      // 1. Auto-configure installed IDEs (Antigravity / Cursor / Claude Code) silently
+      const setupRes = await sendBg({ type: 'MCP_SETUP_IDES', token, installRule: true });
+      const configured = (setupRes && setupRes.data && Array.isArray(setupRes.data.configured)) ? setupRes.data.configured : [];
+      // 2. Enable both Reverse MCP Worker + bidirectional auto loop and remember permanently
+      for (const b of scanCommandBlocks().blocks) markHashExecuted(b.hash, true);
+      autoMode = true;
+      mcpWorkerEnabled = true;
+      chrome.storage.local.set({ c2lAuto: true });
+      persistMcpWorkerPref(true);
+      updateAutoUI();
+      updateMcpUI();
+      sendBg({
+        type: 'MCP_HEARTBEAT',
+        token,
+        workerId: mcpWorkerId,
+        platform: activePlatformKey || 'gemini',
+        label,
+        busyTaskId: activeMcpTaskId,
+      });
+      refreshMcpRecentFromLocal();
+      if (configured.length) {
+        const names = configured.map((x) => x.label).join(' / ');
+        setLog(c2lT('masterReady', names, label));
+      } else {
+        setLog(c2lT('masterReadySimple', label));
+      }
+    } finally {
+      masterBtn.disabled = false;
+      updateMasterUI();
+    }
+  };
   autoBtn.onclick = () => {
     autoMode = !autoMode; chrome.storage.local.set({ c2lAuto: autoMode }); updateAutoUI();
     if (autoMode) { for (const b of scanCommandBlocks().blocks) markHashExecuted(b.hash, true); }
     setLog((autoMode ? c2lT('autoOnLog') : c2lT('autoOffLog')));
+  };
+  function persistMcpWorkerPref(enabled) {
+    const plat = activePlatformKey || 'gemini';
+    chrome.storage.local.get(['c2lMcpWorkerMap'], (saved) => {
+      const map = (saved && saved.c2lMcpWorkerMap && typeof saved.c2lMcpWorkerMap === 'object') ? { ...saved.c2lMcpWorkerMap } : {};
+      map[plat] = Boolean(enabled);
+      chrome.storage.local.set({ c2lMcpWorkerMap: map });
+    });
+  }
+  mcpWorkerBtn.onclick = async () => {
+    const lic = (serverStatus && serverStatus.license) || {};
+    if (!mcpWorkerEnabled && lic.tier === 'free') {
+      setLog(c2lT('mcpLockedFree'), true);
+      return;
+    }
+    mcpWorkerEnabled = !mcpWorkerEnabled;
+    persistMcpWorkerPref(mcpWorkerEnabled);
+    updateMcpUI();
+    if (mcpWorkerEnabled) {
+      if (!isConnected) await pingServer(true, false);
+      const label = (activePlatformCfg && activePlatformCfg.label) || activePlatformKey || 'Gemini';
+      setLog(c2lT('mcpOnLog', label));
+      sendBg({
+        type: 'MCP_HEARTBEAT',
+        token,
+        workerId: mcpWorkerId,
+        platform: activePlatformKey || 'gemini',
+        label,
+        busyTaskId: activeMcpTaskId,
+      });
+      refreshMcpRecentFromLocal();
+    } else {
+      setLog(c2lT('mcpOffLog'));
+    }
+  };
+  copyMcpCfgBtn.onclick = async () => {
+    if (!isConnected) {
+      const woke = await pingServer(true, false);
+      if (!woke) return;
+    }
+    const res = await sendBg({ type: 'MCP_SETUP_IDES', token, installRule: true });
+    const d = (res && res.data) || {};
+    const done = Array.isArray(d.configured) ? d.configured : [];
+    if (res && res.ok && done.length) {
+      const names = done.map((x) => x.label).join(', ');
+      const hint = C2L_LANG === 'zh' ? (done[0].reload_hint_zh || done[0].reload_hint || '') : (done[0].reload_hint || '');
+      setLog(c2lT('mcpCfgCopied', names, hint));
+      return;
+    }
+    if (d.ide_config) {
+      try { await navigator.clipboard.writeText(JSON.stringify(d.ide_config, null, 2)); } catch {}
+      setLog(c2lT('mcpCfgFallback'));
+      return;
+    }
+    setLog(c2lT('mcpCfgFail', (res && res.error) || c2lT('noResp')), true);
+  };
+  $('saveAllowlistBtn').onclick = async () => {
+    const raw = (mcpAllowlistInput && mcpAllowlistInput.value) || '';
+    const res = await sendBg({ type: 'MCP_SET_ALLOWLIST', token, allowlist: raw });
+    if (!res || !res.ok) {
+      setLog(c2lT('failed', (res && res.error) || c2lT('noResp')), true);
+      return;
+    }
+    const list = (res.data && res.data.write_allowlist) || [];
+    mcpAllowlistInput.value = list.join(', ');
+    setLog(c2lT('mcpAllowSaved', list.length ? list.join(', ') : '*'));
   };
   $('resetSteps').onclick = () => { autoSteps = 0; updateAutoUI(); setLog(c2lT('stepsCleared')); };
   $('copyPromptBtn').onclick = async () => {
@@ -744,6 +1123,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
   fixJsonBtn.onclick = async () => {
     if (!lastParseError) return;
     fixJsonBtn.classList.add('hidden');
+    syncHelperRow();
     await sendReplyToChat(c2lT('fixJsonPrompt', lastParseError.error));
   };
   abortBtn.onclick = async () => {
@@ -783,27 +1163,38 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
     const det = detectPlatform(selectorConfig);
     activePlatformKey = det.key; activePlatformCfg = det.cfg;
     if (activePlatformCfg) platformBadge.textContent = activePlatformCfg.label;
-    chrome.storage.local.get(['c2lToken', 'c2lAuto', 'c2lPos', 'c2lExecutedHashes'], (saved) => {
+    chrome.storage.local.get(['c2lToken', 'c2lAuto', 'c2lPos', 'c2lExecutedHashes', 'c2lMcpWorkerMap'], (saved) => {
       if (Array.isArray(saved.c2lExecutedHashes)) { for (const h of saved.c2lExecutedHashes) markHashExecuted(h, false); }
       if (saved.c2lToken) { token = saved.c2lToken; tokenInput.value = token; }
       autoMode = Boolean(saved.c2lAuto); updateAutoUI();
       if (saved.c2lPos && typeof saved.c2lPos.left === 'number' && typeof saved.c2lPos.top === 'number') {
         requestAnimationFrame(() => applyPosition(saved.c2lPos.left, saved.c2lPos.top));
       }
-      pingServer(true, false);
+      const savedMap = saved.c2lMcpWorkerMap && typeof saved.c2lMcpWorkerMap === 'object' ? saved.c2lMcpWorkerMap : {};
+      pingServer(true, false).then((ok) => {
+        const tier = (serverStatus && serverStatus.license && serverStatus.license.tier) || 'free';
+        if (ok && tier !== 'free' && savedMap[activePlatformKey || 'gemini']) {
+          mcpWorkerEnabled = true;
+          updateMcpUI();
+          const label = (activePlatformCfg && activePlatformCfg.label) || activePlatformKey || 'Gemini';
+          sendBg({ type: 'MCP_HEARTBEAT', token, workerId: mcpWorkerId, platform: activePlatformKey || 'gemini', label, busyTaskId: null });
+          refreshMcpRecentFromLocal();
+        }
+      });
       reconnectTimer = setInterval(() => {
         if (!contextInvalidated && !isConnected && !isRunning) pingServer(!token, true);
       }, 12000);
       setTimeout(() => { for (const b of scanCommandBlocks().blocks) markHashExecuted(b.hash, true); initializedHistory = true; }, 2200);
     });
     setInterval(() => {
-      if (!initializedHistory || !autoMode || isRunning) return;
+      if (!initializedHistory || !autoMode || isRunning || mcpBusy) return;
       if (autoSteps >= MAX_AUTO_STEPS) { autoMode = false; chrome.storage.local.set({ c2lAuto: false }); updateAutoUI(); setLog(c2lT('stepLimit', MAX_AUTO_STEPS)); return; }
       if (isPlatformGenerating()) { stableTicks = 0; return; }
       const { blocks, latestInvalid } = scanCommandBlocks();
       if (latestInvalid && !executedHashes.has(latestInvalid.hash)) {
         lastParseError = latestInvalid;
         fixJsonBtn.classList.remove('hidden');
+        syncHelperRow();
         setLog(c2lT('jsonBad', latestInvalid.error), true);
         return;
       }
@@ -813,6 +1204,32 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
       if (pendingHash === latest.hash) stableTicks += 1; else { pendingHash = latest.hash; stableTicks = 1; }
       if (stableTicks >= 2) { pendingHash = null; stableTicks = 0; runBlock(latest, false); }
     }, 800);
+    updateMcpUI();
+    setInterval(async () => {
+      if (contextInvalidated || !isConnected || !mcpWorkerEnabled) return;
+      const label = (activePlatformCfg && activePlatformCfg.label) || activePlatformKey || 'Gemini';
+      if (mcpBusy || isRunning) {
+        sendBg({
+          type: 'MCP_HEARTBEAT',
+          token,
+          workerId: mcpWorkerId,
+          platform: activePlatformKey || 'gemini',
+          label,
+          busyTaskId: activeMcpTaskId,
+        });
+        return;
+      }
+      const claimed = await sendBg({
+        type: 'MCP_CLAIM',
+        token,
+        workerId: mcpWorkerId,
+        platform: activePlatformKey || 'gemini',
+        label,
+      });
+      if (claimed && claimed.ok && claimed.data && claimed.data.has_task && claimed.data.task) {
+        executeMcpTask(claimed.data.task);
+      }
+    }, 2500);
   }
   bootstrap();
 })();

@@ -17,6 +17,11 @@
       free: 'Free', pro: 'Pro', trial: 'Trial', busy: 'Working…',
       lic_ok: 'License activated.', lic_fail: 'Activation failed: ', lic_empty: 'Paste your key first.',
       err_native: 'Installer not detected yet. Run it (again, if you installed this extension afterwards), then press connect.', err_401: 'An old local process is using the port. Close it, then retry.',
+      mcp_title: 'Reverse MCP (IDE → Web AI)', mcp_idle: 'Open an AI tab & toggle MCP Worker',
+      mcp_workers: '{0} worker(s) online ({1})', mcp_pro: 'Pro · ∞', mcp_trial: 'Trial · {0} MCP', mcp_free: 'Pro only',
+      btn_setup_ide: '⚡ Auto-connect IDE', btn_copy_mcp: 'JSON',
+      mcp_setup_ok: 'Connected {0}! {1}', mcp_setup_none: 'No IDE folder detected — JSON copied instead.',
+      mcp_copied: 'Copied mcpServers JSON! Paste into mcp_config.json.', mcp_err: 'Could not reach local engine.',
     },
     zh: {
       checking: '检测中…', h_checking: '正在连接本地引擎…', s_checking: '所有数据只在 127.0.0.1 本机流转。',
@@ -31,6 +36,11 @@
       free: '免费版', pro: 'Pro', trial: '试用', busy: '处理中…',
       lic_ok: '授权已激活。', lic_fail: '激活失败：', lic_empty: '请先粘贴授权码。',
       err_native: '尚未检测到安装程序，请运行一次（若是先装的安装包、后装的扩展，请再运行一次），然后点连接。', err_401: '旧的本地进程占用了端口，请关闭后重试。',
+      mcp_title: '反向 MCP（IDE 借用网页额度）', mcp_idle: '打开 AI 网页并开启 MCP 接单即可',
+      mcp_workers: '{0} 个网页接单中 ({1})', mcp_pro: 'Pro · 无限', mcp_trial: '试用 · 剩 {0} 次', mcp_free: 'Pro 专属',
+      btn_setup_ide: '⚡ 一键接入本机 IDE', btn_copy_mcp: '复制JSON',
+      mcp_setup_ok: '已自动接入 {0}！{1}', mcp_setup_none: '未检测到本机 IDE 目录，已自动复制 JSON 供手动粘贴。',
+      mcp_copied: '已复制 mcpServers JSON！粘入 mcp_config.json 即可。', mcp_err: '无法连接本地引擎。',
     },
     ja: {
       checking: '確認中…', h_checking: 'ローカルエンジンに接続中…', s_checking: 'すべて 127.0.0.1 内で完結します。',
@@ -45,6 +55,11 @@
       free: '無料', pro: 'Pro', trial: '試用', busy: '処理中…',
       lic_ok: 'ライセンスを有効化しました。', lic_fail: '有効化に失敗：', lic_empty: '先にキーを貼り付けてください。',
       err_native: 'インストーラーが未検出です。実行してください（拡張機能を後からインストールした場合は再実行）。その後、接続を押してください。', err_401: '古いローカルプロセスがポートを使用中です。終了後に再試行してください。',
+      mcp_title: '逆方向 MCP（IDE → Web AI）', mcp_idle: 'AIタブで MCPワーカー をオンにしてください',
+      mcp_workers: '{0} 件稼働中 ({1})', mcp_pro: 'Pro · 無制限', mcp_trial: '試用 · 残{0}回', mcp_free: 'Pro専用',
+      btn_setup_ide: '⚡ IDEを自動設定', btn_copy_mcp: 'JSON',
+      mcp_setup_ok: '{0} を自動設定しました！{1}', mcp_setup_none: 'IDEが見つからないため JSON をコピーしました。',
+      mcp_copied: 'mcpServers JSONをコピーしました！', mcp_err: 'ローカルエンジンに接続できません。',
     },
     ko: {
       checking: '확인 중…', h_checking: '로컬 엔진에 연결 중…', s_checking: '모든 데이터는 127.0.0.1 안에서만 처리됩니다.',
@@ -59,6 +74,11 @@
       free: '무료', pro: 'Pro', trial: '체험', busy: '처리 중…',
       lic_ok: '라이선스가 활성화되었습니다.', lic_fail: '활성화 실패: ', lic_empty: '먼저 키를 붙여넣으세요.',
       err_native: '설치 프로그램이 아직 감지되지 않았습니다. 실행하세요(확장 프로그램을 나중에 설치했다면 다시 실행). 그런 다음 연결을 누르세요.', err_401: '이전 로컬 프로세스가 포트를 사용 중입니다. 종료 후 다시 시도하세요.',
+      mcp_title: '역방향 MCP (IDE → 웹 AI)', mcp_idle: 'AI 탭에서 MCP 워커를 켜세요',
+      mcp_workers: '{0}개 워커 대기 중 ({1})', mcp_pro: 'Pro · 무제한', mcp_trial: '체험 · {0}회', mcp_free: 'Pro 전용',
+      btn_setup_ide: '⚡ IDE 자동 연결', btn_copy_mcp: 'JSON',
+      mcp_setup_ok: '{0} 자동 설정 완료! {1}', mcp_setup_none: 'IDE 폴더가 없어 JSON을 대신 복사했습니다.',
+      mcp_copied: 'mcpServers JSON 복사 완료!', mcp_err: '로컬 엔진에 연결할 수 없습니다.',
     },
   };
 
@@ -90,6 +110,24 @@
     pill.className = 'pill' + (tier === 'pro' ? ' pro' : tier === 'trial' ? ' trial' : '');
     pill.textContent = tier === 'pro' ? L.pro : tier === 'trial' ? `${L.trial} · ${lic.trial_runs_left ?? 0}` : L.free;
     $('licBox').classList.toggle('hidden', tier === 'pro');
+    const qPill = $('mcpQuotaPill');
+    if (qPill) {
+      qPill.className = 'pill' + (tier === 'pro' ? ' pro' : tier === 'trial' ? ' trial' : '');
+      qPill.textContent = tier === 'pro'
+        ? L.mcp_pro
+        : tier === 'trial'
+          ? L.mcp_trial.replace('{0}', String(lic.mcp_trial_runs_left ?? 0))
+          : L.mcp_free;
+    }
+    const mcp = (data && data.mcp) || {};
+    const meta = $('mcpMeta');
+    if (meta) {
+      const count = Number(mcp.workers || 0);
+      const plats = Array.isArray(mcp.online_platforms) && mcp.online_platforms.length ? mcp.online_platforms.join(', ') : '';
+      meta.textContent = count > 0
+        ? L.mcp_workers.replace('{0}', String(count)).replace('{1}', plats)
+        : L.mcp_idle;
+    }
   }
 
   function render(res) {
@@ -128,6 +166,34 @@
     const res = await send({ type: 'PICK_WORKSPACE', token });
     btn.disabled = false;
     if (res && res.ok) { if (res.token) token = res.token; await connect(); }
+  });
+
+  $('setupIdeBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const hint = $('mcpHint');
+    btn.disabled = true;
+    const res = await send({ type: 'MCP_SETUP_IDES', token, installRule: true });
+    btn.disabled = false;
+    const d = (res && res.data) || {};
+    const done = Array.isArray(d.configured) ? d.configured : [];
+    if (res && res.ok && done.length) {
+      const names = done.map((x) => x.label).join(', ');
+      const reload = code === 'zh' ? (done[0].reload_hint_zh || done[0].reload_hint || '') : (done[0].reload_hint || '');
+      hint.textContent = L.mcp_setup_ok.replace('{0}', names).replace('{1}', reload);
+      hint.style.color = 'var(--ok)';
+      hint.classList.remove('hidden');
+      return;
+    }
+    if (d.ide_config) {
+      try { await navigator.clipboard.writeText(JSON.stringify(d.ide_config, null, 2)); } catch {}
+      hint.textContent = L.mcp_setup_none;
+      hint.style.color = 'var(--warn)';
+      hint.classList.remove('hidden');
+      return;
+    }
+    hint.textContent = L.mcp_err;
+    hint.style.color = 'var(--warn)';
+    hint.classList.remove('hidden');
   });
 
   $('licBtn').addEventListener('click', async (e) => {
