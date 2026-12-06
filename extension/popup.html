@@ -2,64 +2,108 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Chat2Local</title>
+<title>Chat2Local · Crypto winter</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
 <main id="app" data-state="checking">
   <header class="top">
-    <div class="brand"><span class="logo">C2L</span><span class="name">Chat2Local</span></div>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">C2L</span>
+      <div class="brand-meta">
+        <span class="name">Chat2Local</span>
+        <a id="brandSiteLink" class="brand-sub" target="_blank" rel="noopener">Crypto winter</a>
+      </div>
+    </div>
     <span class="pill" id="planPill">…</span>
   </header>
 
   <section class="hero">
-    <div class="status"><span class="dot" id="dot"></span><span id="statusText" data-i18n="checking">Checking…</span></div>
-    <h1 id="headline" data-i18n="h_checking">Connecting to your local engine…</h1>
-    <p id="subline" class="sub" data-i18n="s_checking">Everything stays on 127.0.0.1.</p>
+    <div class="status-pill">
+      <span class="dot" id="dot"></span>
+      <span id="statusText" data-i18n="checking">Checking…</span>
+    </div>
+    <h1 id="headline" data-i18n="h_checking">Connecting…</h1>
+    <p id="subline" class="sub" data-i18n="s_checking">Local only on 127.0.0.1.</p>
   </section>
 
-  <!-- STATE: offline / first run (single step) -->
+  <!-- STATE: offline / first run -->
   <section class="panel only-offline">
-    <div class="step"><span class="num">1</span><div><strong data-i18n="step_install">Run the one-click installer once</strong><small data-i18n="step_install_sub">After that, every AI tab connects itself.</small></div></div>
-    <button id="getBtn" class="btn primary" data-i18n="btn_get">Get installer</button>
-    <button id="retryBtn" class="btn ghost" data-i18n="btn_retry">I installed it — connect</button>
+    <div class="step">
+      <span class="num">1</span>
+      <div>
+        <strong data-i18n="step_install">Run the installer once</strong>
+        <small data-i18n="step_install_sub">After that, chat tabs connect on their own.</small>
+      </div>
+    </div>
+    <button id="getBtn" class="btn primary" data-i18n="btn_get">Download installer</button>
+    <button id="retryBtn" class="btn ghost" data-i18n="btn_retry">Already installed — retry</button>
     <p id="errorHint" class="hint hidden"></p>
   </section>
 
   <!-- STATE: online -->
   <section class="panel only-online">
     <div class="ws">
-      <div><small data-i18n="ws_label">Locked workspace</small><strong id="wsName">—</strong></div>
-      <button id="pickBtn" class="btn small" data-i18n="btn_pick">Choose folder</button>
+      <div class="ws-info">
+        <small data-i18n="ws_label">Workspace</small>
+        <strong id="wsName">—</strong>
+      </div>
+      <button id="pickBtn" class="btn small" data-i18n="btn_pick">Change</button>
     </div>
-    <small class="label" data-i18n="open_label">Open an AI chat to start</small>
+
+    <div class="section-head">
+      <small class="label" data-i18n="open_label">Open a chat</small>
+    </div>
     <div class="chips">
-      <button class="chip" data-url="https://gemini.google.com/">Gemini</button>
-      <button class="chip" data-url="https://chatgpt.com/">ChatGPT</button>
-      <button class="chip" data-url="https://claude.ai/">Claude</button>
-      <button class="chip" data-url="https://chat.deepseek.com/">DeepSeek</button>
+      <button class="chip" data-url="https://gemini.google.com/"><span class="pdot gem"></span>Gemini</button>
+      <button class="chip" data-url="https://chatgpt.com/"><span class="pdot gpt"></span>ChatGPT</button>
+      <button class="chip" data-url="https://claude.ai/"><span class="pdot cld"></span>Claude</button>
+      <button class="chip" data-url="https://chat.deepseek.com/"><span class="pdot dsk"></span>DeepSeek</button>
     </div>
+
     <div class="mcp-box">
-      <button id="setupIdeBtn" class="btn primary" style="margin-bottom:0;" data-i18n="btn_setup_ide">⚡ One-Click Connect IDE</button>
-      <small id="mcpMeta" style="display:block;margin-top:6px;" data-i18n="mcp_idle">Open an AI tab and click the green button once.</small>
+      <button id="setupIdeBtn" class="btn primary" data-i18n="btn_setup_ide">Sync local IDE</button>
+      <small id="mcpMeta" class="mcp-meta" data-i18n="mcp_idle">Connect a chat tab so your IDE can use it.</small>
       <p id="mcpHint" class="hint hidden"></p>
     </div>
   </section>
 
-  <!-- License (collapsed, never blocks first run) -->
+  <!-- License (collapsed, hidden when Pro) -->
   <details class="lic only-online" id="licBox">
-    <summary data-i18n="lic_sum">Have a Pro license key?</summary>
+    <summary data-i18n="lic_sum">Enter Pro license key</summary>
     <div class="row">
       <input id="licInput" type="text" placeholder="C2L-PRO-..." autocomplete="off" spellcheck="false">
       <button id="licBtn" class="btn small accent" data-i18n="btn_activate">Activate</button>
     </div>
-    <a id="buyLink" class="link" target="_blank" rel="noopener" data-i18n="lic_buy">Get / manage license ↗</a>
+    <a id="buyLink" class="link" target="_blank" rel="noopener" data-i18n="lic_buy">Manage license ↗</a>
   </details>
 
+  <!-- Crypto winter ecosystem strip: Website + Airdrop token -->
+  <nav class="eco-strip" aria-label="Crypto winter links">
+    <a id="siteCard" class="eco-card" target="_blank" rel="noopener">
+      <span class="eco-top">
+        <span class="eco-title" data-i18n="eco_site">Crypto winter</span>
+        <span class="eco-arrow" aria-hidden="true">↗</span>
+      </span>
+      <small class="eco-sub" data-i18n="eco_site_sub">crypto-winter.xyz</small>
+    </a>
+    <a id="airdropCard" class="eco-card featured" target="_blank" rel="noopener">
+      <span class="eco-top">
+        <span class="eco-title"><span class="eco-dot" aria-hidden="true"></span><span data-i18n="eco_airdrop">Airdrop Token</span></span>
+        <span class="eco-arrow" aria-hidden="true">↗</span>
+      </span>
+      <small class="eco-sub" data-i18n="eco_airdrop_sub">Testnet &amp; allocation</small>
+    </a>
+  </nav>
+
   <footer>
-    <span data-i18n="foot">No code uploaded · local sandbox only</span>
-    <a id="helpLink" class="link" target="_blank" rel="noopener" data-i18n="help">Help ↗</a>
+    <span data-i18n="foot">Localhost 127.0.0.1</span>
+    <div class="foot-links">
+      <a id="portalFootLink" class="link" target="_blank" rel="noopener" data-i18n="portal">Portal ↗</a>
+      <span class="sep" aria-hidden="true">·</span>
+      <a id="helpLink" class="link" target="_blank" rel="noopener" data-i18n="help">Docs ↗</a>
+    </div>
   </footer>
 </main>
 <script src="popup.js"></script>

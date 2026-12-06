@@ -4,8 +4,10 @@
   const MAX_AUTO_STEPS = 15;
   const MAX_STORED_HASHES = 300;
   const EDGE_GAP = 8;
-  const SITE_URL = 'https://crypto-winter.xyz/';
-  const SETUP_URL = C2L_LANG === 'zh' ? 'https://crypto-winter.xyz/zh/chat2local/' : 'https://crypto-winter.xyz/chat2local/';
+  const LANG_PREFIX = C2L_LANG === 'en' ? '' : `/${C2L_LANG}`;
+  const SITE_URL = `https://crypto-winter.xyz${LANG_PREFIX}/`;
+  const AIRDROP_URL = `https://crypto-winter.xyz${LANG_PREFIX}/testnet/demo/`;
+  const SETUP_URL = `https://crypto-winter.xyz${LANG_PREFIX}/chat2local/`;
   const PORTAL_URL = `https://crypto-winter.xyz/portal/?lang=${C2L_LANG === 'zh' ? 'zh' : 'en'}#chat2local-pro`;
 
   const PROTOCOL_PROMPT = `You are connected to my local workspace via Chat2Local (crypto-winter.xyz).
@@ -152,36 +154,53 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
   shadow.innerHTML = `
     <style>
       .card {
-        width: 304px; background: #14171c; color: #e6edf3;
-        border: 1px solid #30363d; border-radius: 12px;
-        box-shadow: 0 10px 28px rgba(0,0,0,0.48); padding: 12px; font-size: 12px;
+        width: 312px;
+        background:
+          radial-gradient(ellipse 90% 60% at 10% 0%, rgba(96, 168, 238, 0.22), transparent 62%),
+          linear-gradient(155deg, rgba(14, 24, 40, 0.94), rgba(9, 16, 29, 0.97) 75%);
+        color: #f3f6fc;
+        border: 1px solid rgba(176, 214, 248, 0.24);
+        border-radius: 14px;
+        box-shadow: inset 0 1px 0 rgba(218, 240, 255, 0.20), 0 18px 42px rgba(1, 5, 14, 0.62);
+        backdrop-filter: blur(18px) saturate(150%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        padding: 12px;
+        font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+        font-size: 12px;
         box-sizing: border-box;
+        -webkit-font-smoothing: antialiased;
       }
       .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
-      .header { cursor: grab; user-select: none; touch-action: none; padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid #21262d; }
+      .header { cursor: grab; user-select: none; touch-action: none; padding-bottom: 8px; margin-bottom: 9px; border-bottom: 1px solid rgba(168, 206, 240, 0.14); }
       .header.dragging { cursor: grabbing; }
       .collapsed .header { border-bottom: none; padding-bottom: 0; margin-bottom: 0; }
-      .title { font-weight: 600; display: flex; align-items: center; gap: 5px; font-size: 12px; min-width: 0; }
-      .grip { color: #6e7681; font-size: 13px; letter-spacing: -1px; }
-      .dot { width: 8px; height: 8px; border-radius: 50%; background: #f85149; display: inline-block; flex-shrink: 0; }
-      .dot.ok { background: #3fb950; }
-      .badge { font-size: 10px; padding: 2px 6px; border-radius: 999px; background: #21262d; color: #8b949e; border: 1px solid #30363d; white-space: nowrap; }
-      .badge.pro { background: #1f3b2c; color: #3fb950; border-color: #2ea043; }
-      .badge.trial { background: #2d2614; color: #d29922; border-color: #9e6a03; }
-      input { width: 100%; box-sizing: border-box; background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 5px 8px; font-size: 11px; }
-      button { background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 5px 8px; cursor: pointer; font-size: 11px; white-space: nowrap; }
-      button:hover { background: #30363d; }
-      button.primary { background: #238636; border-color: #2ea043; }
-      button.accent { background: #1f6feb; border-color: #388bfd; }
-      button.danger { background: #b62324; border-color: #f85149; color: #fff; }
-      button.master { width: 100%; padding: 9px 12px; font-size: 12.5px; font-weight: 600; border-radius: 8px; }
-      .subbox { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
-      .log { background: #0d1117; border: 1px solid #21262d; border-radius: 6px; padding: 6px 8px; color: #8b949e; min-height: 32px; line-height: 1.4; word-break: break-word; }
-      .log.err { color: #ff7b72; border-color: #6e2b2b; }
-      .meta { font-size: 11px; color: #8b949e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .footer { margin-top: 6px; padding-top: 6px; border-top: 1px solid #21262d; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #8b949e; }
-      .link { color: #58a6ff; text-decoration: none; font-size: 11px; }
-      .link:hover { text-decoration: underline; }
+      .title { font-weight: 700; display: flex; align-items: center; gap: 6px; font-size: 12.5px; letter-spacing: -0.01em; min-width: 0; }
+      .grip { color: #647b96; font-size: 12px; letter-spacing: -1px; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; background: #ff9c94; display: inline-block; flex-shrink: 0; }
+      .dot.ok { background: #86e0b3; box-shadow: 0 0 0 3px rgba(134, 224, 179, 0.16), 0 0 8px rgba(134, 224, 179, 0.65); }
+      .badge { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(20, 34, 56, 0.78); color: #9eb0c6; border: 1px solid rgba(168, 206, 240, 0.18); white-space: nowrap; }
+      .badge.pro { background: rgba(86, 208, 252, 0.14); color: #9be6ff; border-color: rgba(125, 211, 252, 0.36); }
+      .badge.trial { background: rgba(245, 202, 127, 0.12); color: #f5ca7f; border-color: rgba(245, 202, 127, 0.35); }
+      input { width: 100%; box-sizing: border-box; background: #0a1220; color: #f3f6fc; border: 1px solid rgba(168, 206, 240, 0.22); border-radius: 8px; padding: 6px 8px; font-size: 11px; }
+      input:focus { outline: none; border-color: #5ad0fa; }
+      button { background: rgba(22, 36, 58, 0.82); color: #dce7f5; border: 1px solid rgba(168, 206, 240, 0.18); border-radius: 8px; padding: 5px 9px; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600; white-space: nowrap; transition: border-color 0.15s ease, background 0.15s ease, filter 0.15s ease; }
+      button:hover { background: rgba(30, 49, 78, 0.92); border-color: rgba(125, 211, 252, 0.38); color: #ffffff; }
+      button.primary { background: rgba(134, 224, 179, 0.16); border-color: rgba(134, 224, 179, 0.42); color: #bdf5d8; }
+      button.primary:hover { background: rgba(134, 224, 179, 0.24); }
+      button.accent { background: linear-gradient(135deg, #62dcff 0%, #3b82ff 100%); border-color: rgba(155, 230, 255, 0.42); color: #04101d; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 6px 18px rgba(59, 130, 255, 0.25); }
+      button.accent:hover { filter: brightness(1.06); color: #04101d; }
+      button.danger { background: rgba(255, 115, 105, 0.18); border-color: rgba(255, 156, 148, 0.48); color: #ffd4d0; }
+      button.danger:hover { background: rgba(255, 115, 105, 0.28); }
+      button.master { width: 100%; padding: 9px 12px; font-size: 12.5px; font-weight: 700; border-radius: 10px; }
+      .subbox { background: rgba(9, 17, 30, 0.72); border: 1px solid rgba(168, 206, 240, 0.14); border-radius: 10px; padding: 9px; margin-bottom: 8px; }
+      .log { background: rgba(9, 17, 30, 0.72); border: 1px solid rgba(168, 206, 240, 0.13); border-radius: 8px; padding: 7px 9px; color: #9eb0c6; min-height: 30px; line-height: 1.42; word-break: break-word; font-size: 11px; }
+      .log.err { color: #ff9c94; border-color: rgba(255, 156, 148, 0.35); }
+      .meta { font-size: 11px; color: #9eb0c6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .footer { margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(168, 206, 240, 0.13); display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: #7388a3; }
+      .footer-links { display: flex; align-items: center; gap: 6px; }
+      .link { color: #5ad0fa; text-decoration: none; font-size: 11px; transition: color 0.15s ease; }
+      .link:hover { color: #9be6ff; text-decoration: underline; }
+      .link.airdrop { color: #9be6ff; font-weight: 600; }
       .collapsed .body { display: none; }
       .hidden { display: none !important; }
     </style>
@@ -203,12 +222,12 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
           <span class="badge" id="planBadge">${c2lT('connecting')}</span>
           <a class="link" href="${PORTAL_URL}" target="_blank" rel="noopener">${c2lT('buy')}</a>
         </div>
-        <div class="subbox hidden" id="offlineBanner" style="border-color:#6e4020;background:#1a1510;">
-          <div style="font-size:11px;color:#f0c674;margin-bottom:6px;line-height:1.45;" id="offlineHint">
+        <div class="subbox hidden" id="offlineBanner" style="border-color:rgba(245,202,127,0.34);background:rgba(245,202,127,0.08);">
+          <div style="font-size:11px;color:#f5ca7f;margin-bottom:6px;line-height:1.45;" id="offlineHint">
             ${c2lT('offlineDefault')}
           </div>
           <div class="row" style="margin-bottom:0;">
-            <button id="reconnectBtn" class="primary" style="flex:1;">${c2lT('autoConnect')}</button>
+            <button id="reconnectBtn" class="accent" style="flex:1;">${c2lT('autoConnect')}</button>
             <a class="link" href="${SETUP_URL}" target="_blank" rel="noopener" style="white-space:nowrap;">${c2lT('downloadPkg')}</a>
           </div>
         </div>
@@ -227,9 +246,9 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
           <button id="copyReplyBtn" class="hidden" style="flex:1;">${c2lT('copyResult')}</button>
           <button id="fixJsonBtn" class="accent hidden" style="flex:1;">${c2lT('fixJson')}</button>
         </div>
-        <div class="subbox hidden" id="mcpRecentBox" style="padding:6px 8px;margin-bottom:8px;">
-          <div class="meta" style="margin-bottom:3px;color:#58a6ff;">${c2lT('mcpRecentTitle')}</div>
-          <div id="mcpRecentList" style="font-size:10px;color:#8b949e;line-height:1.45;">${c2lT('mcpNoWrites')}</div>
+        <div class="subbox hidden" id="mcpRecentBox" style="padding:7px 9px;margin-bottom:8px;">
+          <div class="meta" style="margin-bottom:3px;color:#5ad0fa;">${c2lT('mcpRecentTitle')}</div>
+          <div id="mcpRecentList" style="font-size:10.5px;color:#9eb0c6;line-height:1.45;">${c2lT('mcpNoWrites')}</div>
         </div>
         <div class="subbox hidden" id="settingsBox">
           <div class="row">
@@ -243,7 +262,7 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
           </div>
           <div class="row">
             <button id="copyMcpCfgBtn" style="flex:1;">${c2lT('mcpCopyCfg')}</button>
-            <span id="stepInfo" style="color:#8b949e;font-size:11px;">0 / ${MAX_AUTO_STEPS}</span>
+            <span id="stepInfo" style="color:#9eb0c6;font-size:11px;">0 / ${MAX_AUTO_STEPS}</span>
             <button id="resetSteps">${c2lT('resetSteps')}</button>
           </div>
           <div class="meta" style="margin-bottom:4px;">${c2lT('licLabel')}</div>
@@ -270,8 +289,10 @@ Rules: Use "detach": true in run_cmd when launching long-running servers. Wait f
         </div>
         <div class="log" id="logBox">${c2lT('initLog')}</div>
         <div class="footer">
-          <span>${c2lT('footer')}</span>
-          <a class="link" style="font-size:10px;" href="${SITE_URL}" target="_blank" rel="noopener">crypto-winter.xyz ↗</a>
+          <a class="link" style="font-size:10.5px;" href="${SITE_URL}" target="_blank" rel="noopener">crypto-winter.xyz ↗</a>
+          <div class="footer-links">
+            <a class="link airdrop" style="font-size:10.5px;" href="${AIRDROP_URL}" target="_blank" rel="noopener">${c2lT('airdropLink')}</a>
+          </div>
         </div>
       </div>
     </div>
