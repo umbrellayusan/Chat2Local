@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/dependencies-zero-0ea5e9?style=flat-square" alt="Zero Dependencies" />
   <a href="https://crypto-winter.xyz/portal/?utm_source=github&utm_medium=readme&utm_campaign=chat2local"><img src="https://img.shields.io/badge/Pro%20Portal-Base%20USDC-6366f1?style=flat-square" alt="Base USDC Portal" /></a>
   <a href="https://crypto-winter.xyz/portal/?utm_source=github&utm_medium=readme&utm_campaign=affiliate"><img src="https://img.shields.io/badge/Affiliate-30%25%20USDC-10b981?style=flat-square" alt="30% USDC Affiliate" /></a>
+  <a href="https://crypto-winter.xyz/crypto-winter/"><img src="https://crypto-winter.xyz/badge/crypto-winter-index.svg" alt="Crypto Winter Index" height="20" /></a>
 </p>
 
 <p align="center">
